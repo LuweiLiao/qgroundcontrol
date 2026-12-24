@@ -53,8 +53,21 @@
                     "setting": "autoConnectSettings.autoConnectUDP"
                 },
                 {
+                    "setting": "autoConnectSettings.autoConnectSkydroid"
+                },
+                {
                     "setting": "autoConnectSettings.autoConnectRTKGPS"
                 }
+            ]
+        },
+        {
+            "heading": "Skydroid UDP",
+            "keywords": ["skydroid", "udp", "bridge", "14551", "14552"],
+            "showWhen": "QGroundControl.settingsManager.autoConnectSettings.userVisible",
+            "controls": [
+                { "setting": "autoConnectSettings.skydroidUdpListenPort" },
+                { "setting": "autoConnectSettings.skydroidTargetHostIP" },
+                { "setting": "autoConnectSettings.skydroidTargetHostPort" }
             ]
         }
     ]

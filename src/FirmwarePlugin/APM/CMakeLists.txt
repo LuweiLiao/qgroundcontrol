@@ -15,6 +15,8 @@ target_sources(${CMAKE_PROJECT_NAME}
         APMParameterMetaData.h
         ArduCopterFirmwarePlugin.cc
         ArduCopterFirmwarePlugin.h
+        M22FactGroup.cc
+        M22FactGroup.h
         ArduPlaneFirmwarePlugin.cc
         ArduPlaneFirmwarePlugin.h
         ArduRoverFirmwarePlugin.cc
@@ -124,6 +126,7 @@ qt_add_qml_module(APMFirmwareModule
         APMFlightModeIndicator.qml
         APMMainStatusIndicator.qml
         APMSupportForwardingIndicator.qml
+        M22Indicator.qml
     NO_PLUGIN
 )
 

@@ -120,6 +120,9 @@ public:
     /// @return The AutoPilotPlugin associated with this firmware plugin. Must be overridden.
     virtual AutoPilotPlugin *autopilotPlugin(Vehicle *vehicle) const;
 
+    /// Plugins with per-aircraft mode tables can return a vehicle-owned instance.
+    virtual FirmwarePlugin *forVehicle(Vehicle * /*vehicle*/) { return this; }
+
     /// Called when Vehicle is first created to perform any firmware specific setup.
     virtual void initializeVehicle(Vehicle* /*vehicle*/) {}
 

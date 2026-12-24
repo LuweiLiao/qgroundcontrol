@@ -1,0 +1,146 @@
+import QtQuick
+import QtQuick.Layouts
+
+import QGroundControl
+import QGroundControl.Controls
+import QGroundControl.FactControls
+
+SetupPage {
+    pageComponent: Component {
+        ColumnLayout {
+            id: page
+            width: availableWidth
+            spacing: ScreenTools.defaultFontPixelHeight * 0.65
+
+            FactPanelController { id: controller }
+            readonly property var aircraft: controller.vehicle
+            readonly property bool writable: !!aircraft && aircraft === QGroundControl.multiVehicleManager.activeVehicle
+                                             && aircraft.parameterManager.parametersReady && !aircraft.armed
+                                             && !aircraft.vehicleLinkManager.communicationLost
+            readonly property var sections: [
+                [qsTr("变姿控制"), [
+                    ["TTLT_ENABLE", "变姿使能"], ["TTLT_PIT_MAX", "最大变姿角 (°)"],
+                    ["TTLT_RATE_MAX", "最大速率 (°/s)"], ["TTLT_RTZ_RATE", "回零速率 (°/s)"],
+                    ["TTLT_BIAS_ROT", "惯导偏置旋转补偿"]
+                ]],
+                [qsTr("关节配置"), [
+                    ["TTLT_JNT_PIT_MAX", "俯仰关节限位 (°)"], ["TTLT_JNT_ROL_MAX", "横滚关节限位 (°)"],
+                    ["TTLT_SVO_RP_REV", "右俯仰反向"], ["TTLT_SVO_RP_OFF", "右俯仰偏移"],
+                    ["TTLT_SVO_RR_REV", "右横滚反向"], ["TTLT_SVO_RR_OFF", "右横滚偏移"],
+                    ["TTLT_SVO_LP_REV", "左俯仰反向"], ["TTLT_SVO_LP_OFF", "左俯仰偏移"],
+                    ["TTLT_SVO_LR_REV", "左横滚反向"], ["TTLT_SVO_LR_OFF", "左横滚偏移"]
+                ]],
+                [qsTr("六自由度控制"), [
+                    ["TTLT_FWD_FACT", "前向控制系数"], ["TTLT_LAT_EN", "横向控制使能"],
+                    ["TTLT_LAT_FACT", "横向控制系数"], ["MOT_ALC_EN", "控制分配使能"],
+                    ["MOT_ALC_F3D", "三维力分配"], ["MOT_ALC_KM", "反扭矩系数"], ["MOT_ALC_WT", "分配权重"]
+                ]],
+                [qsTr("TiltPos 轨迹与高度"), [
+                    ["TTLT_BF_HMIN", "最低高度 (m)"], ["TTLT_BF_JERK", "加加速度限制 (m/s³)"],
+                    ["TTLT_BF_ZFF", "竖直加速度前馈系数"], ["TTLT_BF_ZLEAD", "前馈超前时间 (s)"],
+                    ["TTLT_BF_ZP", "竖直加速度环 P"], ["TTLT_BF_ZI", "竖直加速度环 I"]
+                ]],
+                [qsTr("TiltPos 水平抗扰"), [
+                    ["TTLT_BF_VP", "水平速度环 P"], ["TTLT_BF_VI", "水平速度环 I"],
+                    ["TTLT_BF_DWO", "扰动观测器带宽"], ["TTLT_BF_DLAM", "扰动补偿系数"]
+                ]],
+                [qsTr("姿态控制"), attitudeRows()],
+                [qsTr("定位源"), positioningRows()]
+            ]
+
+            function attitudeRows() {
+                const rows = [["ATC_ANGLE_MAX", "倾角限制"], ["ATC_INPUT_TC", "输入时间常数"]]
+                for (const pair of [["RLL", "横滚"], ["PIT", "俯仰"], ["YAW", "航向"]]) {
+                    rows.push(["ATC_ANG_" + pair[0] + "_P", pair[1] + "角度环 P"])
+                    for (const gain of ["P", "I", "D", "FF", "IMAX", "FLTD", "FLTE", "FLTT"]) {
+                        rows.push(["ATC_RAT_" + pair[0] + "_" + gain, pair[1] + "角速度环 " + gain])
+                    }
+                }
+                return rows
+            }
+
+            function positioningRows() {
+                const rows = []
+                for (const set of [1, 2, 3]) {
+                    for (const item of [["POSXY", "水平位置"], ["VELXY", "水平速度"], ["POSZ", "高度"],
+                                        ["VELZ", "竖直速度"], ["YAW", "航向"]]) {
+                        rows.push(["EK3_SRC" + set + "_" + item[0], "第 " + set + " 组 · " + item[1]])
+                    }
+                }
+                return rows
+            }
+
+            QGCComboBox {
+                id: section
+                Layout.fillWidth: true
+                model: page.sections.map(entry => entry[0])
+            }
+            QGCLabel {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: page.writable ? qsTr("仅显示本机固件提供的参数。修改后逐项确认写入。")
+                                    : qsTr("请在连接正常、飞机上锁后修改参数。")
+            }
+            Repeater {
+                model: section.currentIndex < 0 ? [] : page.sections[section.currentIndex][1]
+                delegate: RowLayout {
+                    id: row
+                    required property var modelData
+                    readonly property var param: controller.getParameterFact(-1, modelData[0], false)
+                    readonly property bool enumerated: !!param && param.enumValues.length > 0
+                    property bool edited: false
+                    Layout.fillWidth: true
+                    visible: !!param
+                    spacing: ScreenTools.defaultFontPixelWidth
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+                        QGCLabel { text: row.modelData[1] }
+                        QGCLabel {
+                            font.pointSize: ScreenTools.smallFontPointSize
+                            text: row.modelData[0] + "   " + (row.param ? row.param.enumOrValueString : "")
+                        }
+                    }
+                    QGCTextField {
+                        id: number
+                        visible: !row.enumerated
+                        enabled: page.writable
+                        Layout.preferredWidth: ScreenTools.defaultFontPixelWidth * 12
+                        text: row.param ? row.param.valueString : ""
+                        numericValuesOnly: true
+                        onTextEdited: row.edited = true
+                    }
+                    QGCComboBox {
+                        id: choice
+                        visible: row.enumerated
+                        enabled: page.writable
+                        Layout.preferredWidth: ScreenTools.defaultFontPixelWidth * 19
+                        model: row.param ? row.param.enumStrings : []
+                        currentIndex: row.enumerated ? row.param.enumIndex : -1
+                        onActivated: row.edited = true
+                    }
+                    QGCButton {
+                        text: qsTr("写入")
+                        enabled: page.writable && row.edited && !!row.param
+                        onClicked: {
+                            if (!page.writable || !row.param) return
+                            if (row.enumerated) {
+                                if (choice.currentIndex < 0) return
+                                row.param.enumIndex = choice.currentIndex
+                            } else {
+                                const error = row.param.validate(number.text, false)
+                                if (error || !number.text.trim() || !isFinite(Number(number.text))) {
+                                    number.showValidationError(error || qsTr("数值无效"), row.param.valueString)
+                                    return
+                                }
+                                number.clearValidationError()
+                                row.param.value = number.text
+                            }
+                            row.edited = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

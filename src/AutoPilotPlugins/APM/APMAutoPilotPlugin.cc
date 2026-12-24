@@ -1,5 +1,7 @@
 #include "APMAutoPilotPlugin.h"
 #include "APMAirframeComponent.h"
+#include "APMM22Component.h"
+#include "M22FactGroup.h"
 #include "APMAirspeedComponent.h"
 #include "APMGimbalComponent.h"
 #include "APMFlightModesComponent.h"
@@ -146,6 +148,15 @@ const QVariantList &APMAutoPilotPlugin::vehicleComponents()
                 _advancedTuningCopterComponent = new APMAdvancedTuningCopterComponent(_vehicle, this);
                 _advancedTuningCopterComponent->setupTriggerSignals();
                 _components.append(QVariant::fromValue(qobject_cast<VehicleComponent*>(_advancedTuningCopterComponent)));
+            }
+
+            auto *tilt = qobject_cast<M22FactGroup *>(_vehicle->factGroups().value(QStringLiteral("m22")));
+            // This list is cached during the parametersReadyChanged signal, which
+            // can run before the telemetry group's own slot.
+            if (tilt && tilt->matchesFrame()) {
+                auto *component = new APMM22Component(_vehicle, this, this);
+                component->setupTriggerSignals();
+                _components.append(QVariant::fromValue(static_cast<VehicleComponent *>(component)));
             }
 
             _gimbalComponent = new APMGimbalComponent(_vehicle, this);

@@ -50,6 +50,10 @@ DECLARE_SETTINGGROUP(AutoConnect, "AutoConnect")
 }
 
 DECLARE_SETTINGSFACT(AutoConnectSettings, autoConnectUDP)
+DECLARE_SETTINGSFACT(AutoConnectSettings, autoConnectSkydroid)
+DECLARE_SETTINGSFACT(AutoConnectSettings, skydroidUdpListenPort)
+DECLARE_SETTINGSFACT(AutoConnectSettings, skydroidTargetHostIP)
+DECLARE_SETTINGSFACT(AutoConnectSettings, skydroidTargetHostPort)
 DECLARE_SETTINGSFACT(AutoConnectSettings, udpListenPort)
 DECLARE_SETTINGSFACT(AutoConnectSettings, udpTargetHostIP)
 DECLARE_SETTINGSFACT(AutoConnectSettings, udpTargetHostPort)

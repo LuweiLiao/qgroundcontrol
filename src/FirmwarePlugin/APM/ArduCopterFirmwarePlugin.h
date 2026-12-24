@@ -2,6 +2,8 @@
 
 #include "APMFirmwarePlugin.h"
 
+class M22FactGroup;
+
 struct APMCopterMode
 {
     enum Mode : uint32_t{
@@ -45,6 +47,11 @@ public:
     explicit ArduCopterFirmwarePlugin(QObject *parent = nullptr);
     ~ArduCopterFirmwarePlugin();
 
+    FirmwarePlugin *forVehicle(Vehicle *vehicle) override;
+    void initializeVehicle(Vehicle *vehicle) override;
+    QMap<QString, FactGroup *> *factGroups() override { return _m22 ? &_groups : nullptr; }
+    const QVariantList &toolIndicators(const Vehicle *vehicle) override;
+
     void guidedModeLand(Vehicle *vehicle) const override { _setFlightModeAndValidate(vehicle, landFlightMode()); }
     const FirmwarePlugin::remapParamNameMajorVersionMap_t &paramNameRemapMajorVersionMap() const override { return _remapParamName; }
     int remapParamNameHigestMinorVersionNumber(int majorVersionNumber) const override;
@@ -67,6 +74,10 @@ protected:
     uint32_t _convertToCustomFlightModeEnum(uint32_t val) const override;
 
 private:
+    M22FactGroup *_m22 = nullptr;
+    QMap<QString, FactGroup *> _groups;
+    QVariantList _triIndicators;
+    FlightModeList _reportedModes;
     const QString _stabilizeFlightMode = tr("Stabilize");
     const QString _acroFlightMode = tr("Acro");
     const QString _altHoldFlightMode = tr("Altitude Hold");

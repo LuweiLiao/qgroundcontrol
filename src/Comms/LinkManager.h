@@ -129,6 +129,7 @@ private:
     void _updateAutoConnectLinks();
     void _removeConfiguration(const LinkConfiguration *config);
     void _addUDPAutoConnectLink();
+    void _updateSkydroidLink();
     void _addMAVLinkForwardingLink();
     void _reconnectAutoConnectLinks();
     void _createDynamicForwardLink(const char *linkName, const QString &hostName);

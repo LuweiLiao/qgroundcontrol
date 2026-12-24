@@ -1,0 +1,66 @@
+#pragma once
+
+#include "FactGroup.h"
+
+#include <QtCore/QElapsedTimer>
+
+class M22FactGroup final : public FactGroup
+{
+    Q_OBJECT
+    Q_PROPERTY(bool recognized READ recognized NOTIFY recognizedChanged)
+    Q_PROPERTY(Fact *pitOff READ pitOff CONSTANT)
+    Q_PROPERTY(Fact *pitTrue READ pitTrue CONSTANT)
+    Q_PROPERTY(Fact *rtzCh READ rtzCh CONSTANT)
+    Q_PROPERTY(double maxAngle READ maxAngle NOTIFY stateChanged)
+    Q_PROPERTY(double maxRate READ maxRate NOTIFY stateChanged)
+    Q_PROPERTY(QString inhibit READ inhibit NOTIFY stateChanged)
+    Q_PROPERTY(QString progress READ progress NOTIFY stateChanged)
+    Q_PROPERTY(bool announce MEMBER _announce NOTIFY announceChanged)
+
+public:
+    explicit M22FactGroup(Vehicle *vehicle);
+    void initialize();
+    bool matchesFrame() const;
+    bool recognized() const { return _recognized; }
+    Fact *pitOff() { return &_pitOff; }
+    Fact *pitTrue() { return &_pitTrue; }
+    Fact *rtzCh() { return &_rtzCh; }
+    double maxAngle() const;
+    double maxRate() const;
+    QString inhibit() const;
+    QString progress() const { return _progress; }
+    Q_INVOKABLE void requestTilt(double angle, double rate);
+    void handleMessage(Vehicle *vehicle, const mavlink_message_t &message) final;
+
+signals:
+    void recognizedChanged();
+    void stateChanged();
+    void announceChanged();
+
+private:
+    void _parametersReady(bool ready);
+    void _tick();
+    QString _controlBlock() const;
+    double _parameter(const QString &key) const;
+    void _finish(const QString &text);
+    bool _fresh(qint64 time) const;
+
+    Vehicle *_vehicle;
+    Fact _pitOff{0, QStringLiteral("pitOff"), FactMetaData::valueTypeDouble};
+    Fact _pitTrue{0, QStringLiteral("pitTrue"), FactMetaData::valueTypeDouble};
+    Fact _rtzCh{0, QStringLiteral("rtzCh"), FactMetaData::valueTypeDouble};
+    QElapsedTimer _clock;
+    QTimer _timer;
+    qint64 _offAt = -1, _trueAt = -1, _rtzAt = -1, _rcAt = -1;
+    qint64 _lastReport = -3000, _deadline = 0, _settledAt = -1;
+    bool _recognized = false;
+    bool _announce = true;
+    bool _tilting = false;
+    bool _waitingAck = false;
+    bool _tracking = false;
+    double _target = 0;
+    QString _progress;
+    QVector<int> _channels;
+    int _pitchChannel = 0;
+    int _returnChannel = 0;
+};

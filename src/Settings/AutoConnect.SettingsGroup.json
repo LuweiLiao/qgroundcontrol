@@ -7,15 +7,51 @@
             "shortDesc": "Automatically connect to vehicles detected on UDP network connections.",
             "longDesc": "If this option is enabled GroundControl will automatically connect to a vehicle which is detected on a UDP communication link.",
             "type": "bool",
+            "mobileDefault": false,
             "default": true,
             "label": "Automatically open a connection over UDP",
             "keywords": "auto connect,udp"
+        },
+        {
+            "name": "autoConnectSkydroid",
+            "shortDesc": "Automatically open a Skydroid UDP link (listen + forward to bridge).",
+            "longDesc": "If enabled, QGroundControl listens on the Skydroid UDP port and sends MAVLink to the configured bridge address (e.g. Skydroid app on the same machine).",
+            "type": "bool",
+            "default": false,
+            "label": "Automatically connect Skydroid (UDP)",
+            "keywords": "auto connect,skydroid,udp"
+        },
+        {
+            "name": "skydroidUdpListenPort",
+            "shortDesc": "Skydroid UDP listen port",
+            "type": "uint32",
+            "min": 1,
+            "max": 65535,
+            "default": 14551,
+            "label": "Skydroid UDP listen port"
+        },
+        {
+            "name": "skydroidTargetHostIP",
+            "shortDesc": "Skydroid bridge host IP",
+            "type": "string",
+            "default": "127.0.0.1",
+            "label": "Skydroid bridge host"
+        },
+        {
+            "name": "skydroidTargetHostPort",
+            "shortDesc": "Skydroid bridge UDP port",
+            "type": "uint32",
+            "min": 1,
+            "max": 65535,
+            "default": 14552,
+            "label": "Skydroid bridge port"
         },
         {
             "name": "autoConnectPixhawk",
             "shortDesc": "Automatically connect to Pixhawk autopilots detected on USB.",
             "longDesc": "If this option is enabled GroundControl will automatically connect to a Pixhawk board which is connected via USB.",
             "type": "bool",
+            "mobileDefault": false,
             "default": true,
             "label": "Automatically connect to a Pixhawk board",
             "keywords": "auto connect,pixhawk,usb"
@@ -25,6 +61,7 @@
             "shortDesc": "Automatically connect to SiK radio modules detected on serial/USB.",
             "longDesc": "If this option is enabled GroundControl will automatically connect to a vehicle which is detected on a SiK Radio communication link.",
             "type": "bool",
+            "mobileDefault": false,
             "default": true,
             "label": "Automatically connect to a SiK Radio",
             "keywords": "auto connect,sik radio"
@@ -34,6 +71,7 @@
             "shortDesc": "Automatically connect to RTK GPS receivers detected on USB.",
             "longDesc": "If this option is enabled GroundControl will automatically connect to an RTK GPS which is connected via USB.",
             "type": "bool",
+            "mobileDefault": false,
             "default": true,
             "label": "Automatically connect to an RTK GPS",
             "keywords": "auto connect,rtk gps"
@@ -43,6 +81,7 @@
             "shortDesc": "Automatically connect to LibrePilot autopilots detected on USB.",
             "longDesc": "If this option is enabled GroundControl will automatically connect to a LibrePilot board which is connected via USB.",
             "type": "bool",
+            "mobileDefault": false,
             "default": true,
             "label": "Automatically connect to a LibrePilot",
             "keywords": "auto connect,librepilot"
@@ -78,6 +117,7 @@
             "shortDesc": "Automatically open a connection with Zero-Conf",
             "longDesc": "If this option is enabled GroundControl will automatically connect to a vehicle which is detected over Zero-Conf.",
             "type": "bool",
+            "mobileDefault": false,
             "default": true,
             "label": "Automatically open a connection with Zero-Conf"
         },

@@ -26,6 +26,10 @@ public:
     DEFINE_SETTING_NAME_GROUP()
 
     DEFINE_SETTINGFACT(autoConnectUDP)
+    DEFINE_SETTINGFACT(autoConnectSkydroid)
+    DEFINE_SETTINGFACT(skydroidUdpListenPort)
+    DEFINE_SETTINGFACT(skydroidTargetHostIP)
+    DEFINE_SETTINGFACT(skydroidTargetHostPort)
     DEFINE_SETTINGFACT(autoConnectPixhawk)
     DEFINE_SETTINGFACT(autoConnectSiKRadio)
     DEFINE_SETTINGFACT(autoConnectRTKGPS)

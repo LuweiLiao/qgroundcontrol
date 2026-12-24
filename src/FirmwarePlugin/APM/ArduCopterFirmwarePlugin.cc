@@ -1,4 +1,5 @@
 #include "ArduCopterFirmwarePlugin.h"
+#include "M22FactGroup.h"
 #include "ParameterManager.h"
 #include "Vehicle.h"
 
@@ -37,7 +38,7 @@ ArduCopterFirmwarePlugin::ArduCopterFirmwarePlugin(QObject *parent)
         { APMCopterMode::TURTLE,       _turtleFlightMode        },
     });
 
-    static FlightModeList availableFlightModes = {
+    FlightModeList availableFlightModes = {
         // Mode Name             , Custom Mode                CanBeSet  adv
         { _stabilizeFlightMode   , APMCopterMode::STABILIZE,     true , true },
         { _acroFlightMode        , APMCopterMode::ACRO,          true , true },
@@ -211,8 +212,60 @@ void ArduCopterFirmwarePlugin::updateAvailableFlightModes(FlightModeList &modeLi
         mode.multiRotor = true;
     }
 
-    _updateFlightModeList(modeList);
+    _reportedModes = modeList;
+    FlightModeList modes = modeList;
+    if (_m22 && _m22->recognized()) {
+        constexpr uint32_t tiltPos = 29;
+        modes.removeIf([](const FirmwareFlightMode &mode) { return mode.custom_mode == tiltPos; });
+        modes.append(FirmwareFlightMode{QStringLiteral("TiltPos"), tiltPos, true, true});
+        modes.last().multiRotor = true;
+        modes.last().fixedWing = false;
+    }
+    _updateFlightModeList(modes);
+}
 
+FirmwarePlugin *ArduCopterFirmwarePlugin::forVehicle(Vehicle *vehicle)
+{
+    if (!vehicle || vehicle->isOfflineEditingVehicle() || vehicle->vehicleType() != MAV_TYPE_TRICOPTER) {
+        return this;
+    }
+    // The factory shares its plugin across aircraft. Neither mode 29 nor the
+    // telemetry and acknowledgement state may leak into another vehicle.
+    auto *plugin = new ArduCopterFirmwarePlugin(vehicle);
+    plugin->_m22 = new M22FactGroup(vehicle);
+    plugin->_groups.insert(QStringLiteral("m22"), plugin->_m22);
+    return plugin;
+}
+
+void ArduCopterFirmwarePlugin::initializeVehicle(Vehicle *vehicle)
+{
+    if (!vehicle) {
+        return;
+    }
+    APMFirmwarePlugin::initializeVehicle(vehicle);
+    if (!_m22) {
+        return;
+    }
+    connect(_m22, &M22FactGroup::recognizedChanged, this, [this, vehicle]() {
+        FlightModeList modes = _reportedModes;
+        updateAvailableFlightModes(modes);
+        emit vehicle->flightModesChanged();
+        emit vehicle->flightModeChanged(vehicle->flightMode());
+    });
+    _m22->initialize();
+}
+
+const QVariantList &ArduCopterFirmwarePlugin::toolIndicators(const Vehicle *vehicle)
+{
+    const auto &base = APMFirmwarePlugin::toolIndicators(vehicle);
+    if (!_m22) {
+        return base;
+    }
+    if (_triIndicators.isEmpty()) {
+        _triIndicators = base;
+        _triIndicators.prepend(QVariant::fromValue(QUrl(QStringLiteral("qrc:/qml/QGroundControl/FirmwarePlugin/APM/M22Indicator.qml"))));
+    }
+    return _triIndicators;
 }
 
 uint32_t ArduCopterFirmwarePlugin::_convertToCustomFlightModeEnum(uint32_t val) const

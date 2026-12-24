@@ -57,6 +57,7 @@ target_sources(${CMAKE_PROJECT_NAME}
         APMTuningComponent.h
         APMAdvancedTuningCopterComponent.cc
         APMAdvancedTuningCopterComponent.h
+        APMM22Component.h
 )
 
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -155,6 +156,7 @@ qt_add_qml_module(AutoPilotPluginsAPMModule
         APMSubMotorComponent.qml
         APMAutoTuneChannelSelector.qml
         APMAdvancedTuningCopterComponent.qml
+        APMM22Component.qml
     RESOURCES
         VehicleConfig/APMFailsafes.VehicleConfig.json
         VehicleConfig/APMLogging.VehicleConfig.json

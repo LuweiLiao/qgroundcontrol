@@ -463,6 +463,51 @@ void LinkManager::_addUDPAutoConnectLink()
     createConnectedLink(config);
 }
 
+void LinkManager::_updateSkydroidLink()
+{
+    const auto name = QStringLiteral("Skydroid UDP (AutoConnect)");
+    const auto listen = _autoConnectSettings->skydroidUdpListenPort()->rawValue().toUInt();
+    const auto port = _autoConnectSettings->skydroidTargetHostPort()->rawValue().toUInt();
+    const auto host = _autoConnectSettings->skydroidTargetHostIP()->rawValue().toString().trimmed();
+    const bool enabled = _autoConnectSettings->autoConnectSkydroid()->rawValue().toBool()
+                         && listen > 0 && listen <= 65535 && port > 0 && port <= 65535
+                         && !host.isEmpty() && listen != port;
+    SharedLinkInterfacePtr existing;
+    {
+        QMutexLocker locker(&_linksMutex);
+        for (const auto &link : _rgLinks) {
+            const auto config = link->linkConfiguration();
+            if (!config || config->type() != LinkConfiguration::TypeUdp) {
+                continue;
+            }
+            if (config->isDynamic() && config->name() == name) {
+                existing = link;
+                break;
+            }
+            if (enabled && static_cast<UDPConfiguration *>(config.get())->localPort() == listen) {
+                return;
+            }
+        }
+    }
+    if (existing) {
+        if (!enabled) {
+            disconnectLink(existing.get());
+        }
+        return;
+    }
+    if (!enabled) {
+        return;
+    }
+    auto *udp = new UDPConfiguration(name);
+    udp->setDynamic(true);
+    udp->setLocalPort(static_cast<quint16>(listen));
+    udp->addHost(host, static_cast<quint16>(port));
+    // The UDP override would replace these with the generic UDP settings.
+    udp->LinkConfiguration::setAutoConnect(true);
+    auto config = addConfiguration(udp);
+    createConnectedLink(config);
+}
+
 void LinkManager::_addMAVLinkForwardingLink()
 {
     if (!SettingsManager::instance()->mavlinkSettings()->forwardMavlink()->rawValue().toBool()) {
@@ -515,6 +560,7 @@ void LinkManager::_updateAutoConnectLinks()
     }
 
     _addUDPAutoConnectLink();
+    _updateSkydroidLink();
     _addMAVLinkForwardingLink();
     _reconnectAutoConnectLinks();
 
