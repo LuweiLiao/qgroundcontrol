@@ -16,6 +16,7 @@ private slots:
     void _connectLogNoArm_test();
     void _connectLogArm_test();
     void _deleteTempLogFiles_test();
+    void _preserveUnrelatedLogs_test();
 
 signals:
     void checkForLostLogFiles();

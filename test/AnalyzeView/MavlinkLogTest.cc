@@ -5,6 +5,7 @@
 #include <QtCore/QRegularExpression>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QUuid>
+#include <QtCore/QTemporaryFile>
 
 #include "AppSettings.h"
 #include "LinkManager.h"
@@ -15,10 +16,16 @@
 #include "Vehicle.h"
 
 namespace {
+QString stagingPath()
+{
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
+        .filePath(QStringLiteral("M22Telemetry"));
+}
+
 int tempMavlinkLogCount(const char* extension)
 {
-    QDir tmpDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation));
-    const QStringList logFiles(tmpDir.entryList(QStringList(QStringLiteral("*.%1").arg(extension)), QDir::Files));
+    QDir tmpDir(stagingPath());
+    const QStringList logFiles(tmpDir.entryList(QStringList(QStringLiteral("FlightData*.%1").arg(extension)), QDir::Files));
     return logFiles.count();
 }
 
@@ -47,9 +54,10 @@ void MavlinkLogTest::init()
     UnitTest::init();
     MultiVehicleManager::instance()->init();
     LinkManager::instance()->setConnectionsAllowed();
-    // Make sure temp directory is clear of mavlink logs
-    QDir tmpDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation));
-    QStringList logFiles(tmpDir.entryList(QStringList(QString("*.%1").arg(_logFileExtension)), QDir::Files));
+    QVERIFY(QDir().mkpath(stagingPath()));
+    // Only clean test-owned files in the application staging directory.
+    QDir tmpDir(stagingPath());
+    QStringList logFiles(tmpDir.entryList(QStringList(QStringLiteral("FlightData*.%1").arg(_logFileExtension)), QDir::Files));
     for (const QString& logFile : logFiles) {
         QVERIFY(tmpDir.remove(logFile));
     }
@@ -72,8 +80,8 @@ void MavlinkLogTest::cleanup()
 {
     _disconnectMockLink();
     // Make sure no left over logs in temp directory
-    QDir tmpDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation));
-    QStringList logFiles(tmpDir.entryList(QStringList(QString("*.%1").arg(_logFileExtension)), QDir::Files));
+    QDir tmpDir(stagingPath());
+    QStringList logFiles(tmpDir.entryList(QStringList(QStringLiteral("FlightData*.%1").arg(_logFileExtension)), QDir::Files));
     QCOMPARE(logFiles.count(), 0);
     removeSavedTelemetryLogs();
     UnitTest::cleanup();
@@ -81,7 +89,7 @@ void MavlinkLogTest::cleanup()
 
 void MavlinkLogTest::_createTempLogFile(bool zeroLength)
 {
-    const QString tempDirPath = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+    const QString tempDirPath = stagingPath();
     const QString fileName = QStringLiteral("%1_%2.%3")
                                  .arg(_tempLogFileTemplate)
                                  .arg(QUuid::createUuid().toString(QUuid::WithoutBraces))
@@ -169,13 +177,26 @@ void MavlinkLogTest::_connectLogArm_test()
     _connectLogWorker(true);
 }
 
+void MavlinkLogTest::_preserveUnrelatedLogs_test()
+{
+    QTemporaryFile other(QDir(stagingPath()).filePath(QStringLiteral("unrelated-XXXXXX.mavlink")));
+    QVERIFY(other.open());
+    QCOMPARE(other.write("other"), 5);
+    other.close();
+    _createTempLogFile(true);
+    MAVLinkProtocol::instance()->checkForLostLogFiles();
+    QVERIFY(QFile::exists(other.fileName()));
+    MAVLinkProtocol::deleteTempLogFiles();
+    QVERIFY(QFile::exists(other.fileName()));
+}
+
 void MavlinkLogTest::_deleteTempLogFiles_test()
 {
     // Verify that the MAVLinkProtocol::deleteTempLogFiles api works correctly
     _createTempLogFile(false);
     MAVLinkProtocol::deleteTempLogFiles();
-    QDir tmpDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation));
-    QStringList logFiles(tmpDir.entryList(QStringList(QString("*.%1").arg(_logFileExtension)), QDir::Files));
+    QDir tmpDir(stagingPath());
+    QStringList logFiles(tmpDir.entryList(QStringList(QStringLiteral("FlightData*.%1").arg(_logFileExtension)), QDir::Files));
     QCOMPARE(logFiles.count(), 0);
 }
 

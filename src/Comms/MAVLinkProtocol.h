@@ -94,7 +94,6 @@ private:
 
     bool _initialized = false;
 
-    static constexpr const char* _tempLogFileTemplate = "FlightDataXXXXXX";
     static constexpr const char* _logFileExtension = "mavlink";
 
     static constexpr uint8_t kMaxCompId = MAV_COMPONENT_ENUM_END - 1;

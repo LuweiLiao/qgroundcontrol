@@ -8,6 +8,7 @@
 #include <QtCore/QSettings>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTimer>
+#include <QtCore/QUuid>
 #include <cstring>
 
 #include "AppMessages.h"
@@ -19,7 +20,6 @@
 #include "SigningController.h"
 #include "MavlinkSettings.h"
 #include "MultiVehicleManager.h"
-#include "QGCFileHelper.h"
 #include "QGCLoggingCategory.h"
 #include "QmlObjectListModel.h"
 #include "SettingsManager.h"
@@ -27,6 +27,16 @@
 QGC_LOGGING_CATEGORY(MAVLinkProtocolLog, "Comms.MAVLinkProtocol")
 
 Q_APPLICATION_STATIC(MAVLinkProtocol, _mavlinkProtocolInstance);
+
+namespace {
+// Stock QGC recovers every *.mavlink in the system temp directory, including
+// files still open in another process. Give this application its own directory.
+QString telemetryStagingPath()
+{
+    const QString root = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    return root.isEmpty() ? QString() : QDir(root).filePath(QStringLiteral("M22Telemetry"));
+}
+} // namespace
 
 MAVLinkProtocol::MAVLinkProtocol(QObject* parent) : QObject(parent), _tempLogFile(new QFile(this))
 {
@@ -337,17 +347,17 @@ void MAVLinkProtocol::_startLogging()
         return;
     }
 
-    // Generate unique temp file path for this logging session
-    const QString logPath =
-        QGCFileHelper::uniqueTempPath(QStringLiteral("%1.%2").arg(_tempLogFileTemplate, _logFileExtension));
-    if (logPath.isEmpty()) {
-        qCWarning(MAVLinkProtocolLog) << "Failed to generate temp log path";
+    const QString directory = telemetryStagingPath();
+    if (directory.isEmpty() || !QDir().mkpath(directory)) {
+        qCWarning(MAVLinkProtocolLog) << "Failed to create telemetry directory" << directory;
         _logSuspendError = true;
         return;
     }
 
-    _tempLogFile->setFileName(logPath);
-    if (!_tempLogFile->open(QIODevice::WriteOnly)) {
+    const QString name = QStringLiteral("FlightData%1.%2")
+                             .arg(QUuid::createUuid().toString(QUuid::WithoutBraces), _logFileExtension);
+    _tempLogFile->setFileName(QDir(directory).filePath(name));
+    if (!_tempLogFile->open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
         const QString message = QStringLiteral(
                                     "Opening Flight Data file for writing failed. "
                                     "Unable to write to %1. Please choose a different file location.")
@@ -383,14 +393,21 @@ void MAVLinkProtocol::_stopLogging()
 
 void MAVLinkProtocol::checkForLostLogFiles()
 {
-    static const QDir tempDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation));
-    static const QString filter(QStringLiteral("*.%1").arg(_logFileExtension));
+    const QString directory = telemetryStagingPath();
+    if (directory.isEmpty()) {
+        return;
+    }
+    const QDir tempDir(directory);
+    const QString filter(QStringLiteral("FlightData*.%1").arg(_logFileExtension));
     static const QStringList filterList(filter);
 
-    const QFileInfoList fileInfoList = tempDir.entryInfoList(filterList, QDir::Files);
+    const QFileInfoList fileInfoList = tempDir.entryInfoList(filterList, QDir::Files | QDir::NoSymLinks);
     qCDebug(MAVLinkProtocolLog) << "Orphaned log file count" << fileInfoList.count();
 
     for (const QFileInfo& fileInfo : fileInfoList) {
+        if (_tempLogFile->isOpen() && fileInfo.absoluteFilePath() == _tempLogFile->fileName()) {
+            continue;
+        }
         qCDebug(MAVLinkProtocolLog) << "Orphaned log file" << fileInfo.filePath();
         if (fileInfo.size() == 0) {
             (void)QFile::remove(fileInfo.filePath());
@@ -402,10 +419,14 @@ void MAVLinkProtocol::checkForLostLogFiles()
 
 void MAVLinkProtocol::deleteTempLogFiles()
 {
-    static const QDir tempDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation));
-    static const QString filter(QStringLiteral("*.%1").arg(_logFileExtension));
+    const QString directory = telemetryStagingPath();
+    if (directory.isEmpty()) {
+        return;
+    }
+    const QDir tempDir(directory);
+    const QString filter(QStringLiteral("FlightData*.%1").arg(_logFileExtension));
 
-    const QFileInfoList fileInfoList = tempDir.entryInfoList(QStringList(filter), QDir::Files);
+    const QFileInfoList fileInfoList = tempDir.entryInfoList(QStringList(filter), QDir::Files | QDir::NoSymLinks);
     qCDebug(MAVLinkProtocolLog) << "Temp log file count" << fileInfoList.count();
 
     for (const QFileInfo& fileInfo : fileInfoList) {
