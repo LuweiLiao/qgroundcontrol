@@ -1,4 +1,7 @@
 #include "M22FactGroup.h"
+
+#include <cmath>
+
 #include "AudioOutput.h"
 #include "MAVLinkLib.h"
 #include "MultiVehicleManager.h"
@@ -6,14 +9,12 @@
 #include "Vehicle.h"
 #include "VehicleLinkManager.h"
 
-#include <cmath>
-
 namespace {
 constexpr qint64 staleMs = 2000;
 constexpr qint64 reportMs = 3000;
 constexpr double reportThreshold = 0.5;
 
-void labelOption(Fact *fact, int value, const QString &label)
+void labelOption(Fact* fact, int value, const QString& label)
 {
     if (!fact || !fact->metaData()) {
         return;
@@ -21,7 +22,7 @@ void labelOption(Fact *fact, int value, const QString &label)
     auto values = fact->enumValues();
     auto labels = fact->enumStrings();
     if (values.isEmpty() || labels.size() != values.size()) {
-        return; // Keep numeric editing available when metadata was not loaded.
+        return;  // Keep numeric editing available when metadata was not loaded.
     }
     const auto index = values.indexOf(QVariant(value));
     if (index < 0) {
@@ -38,13 +39,11 @@ void labelOption(Fact *fact, int value, const QString &label)
     }
     fact->setEnumInfo(labels, values);
 }
-}
+}  // namespace
 
-M22FactGroup::M22FactGroup(Vehicle *vehicle)
-    : FactGroup(0, vehicle)
-    , _vehicle(vehicle)
+M22FactGroup::M22FactGroup(Vehicle* vehicle) : FactGroup(0, vehicle), _vehicle(vehicle)
 {
-    for (auto *fact : {&_pitOff, &_pitTrue, &_rtzCh}) {
+    for (auto* fact : {&_pitOff, &_pitTrue, &_rtzCh}) {
         _addFact(fact);
         fact->setRawValue(qQNaN());
     }
@@ -55,41 +54,42 @@ M22FactGroup::M22FactGroup(Vehicle *vehicle)
 
 void M22FactGroup::initialize()
 {
-    auto *pm = _vehicle->parameterManager();
+    auto* pm = _vehicle->parameterManager();
     connect(pm, &ParameterManager::parametersReadyChanged, this, &M22FactGroup::_parametersReady);
-    connect(_vehicle, &Vehicle::rcChannelsRawChanged, this, [this](const QVector<int> &channels) {
+    connect(_vehicle, &Vehicle::rcChannelsRawChanged, this, [this](const QVector<int>& channels) {
         _channels = channels;
         _rcAt = _clock.elapsed();
     });
-    connect(_vehicle, &Vehicle::mavCommandResult, this, [this](int id, int component, int cmd, int result, int failure) {
-        if (!_waitingAck || id != _vehicle->id() || component != _vehicle->defaultComponentId() || cmd != MAV_CMD_USER_1) {
-            return;
-        }
-        if (failure != Vehicle::MavCmdResultCommandResultOnly) {
-            _finish(tr("未收到确认，请核对实际姿态"));
-        } else if (result != MAV_RESULT_ACCEPTED) {
-            _finish(tr("飞控拒绝指令 (%1)").arg(result));
-        } else {
-            _waitingAck = false;
-            _tracking = true;
-            _progress = tr("飞控已接收，等待角度反馈");
-            emit stateChanged();
-        }
-    });
+    connect(_vehicle, &Vehicle::mavCommandResult, this,
+            [this](int id, int component, int cmd, int result, int failure) {
+                if (!_waitingAck || id != _vehicle->id() || component != _vehicle->defaultComponentId() ||
+                    cmd != MAV_CMD_USER_1) {
+                    return;
+                }
+                if (failure != Vehicle::MavCmdResultCommandResultOnly) {
+                    _finish(tr("未收到确认，请核对实际姿态"));
+                } else if (result != MAV_RESULT_ACCEPTED) {
+                    _finish(tr("飞控拒绝指令 (%1)").arg(result));
+                } else {
+                    _waitingAck = false;
+                    _tracking = true;
+                    _progress = tr("飞控已接收，等待角度反馈");
+                    emit stateChanged();
+                }
+            });
     _parametersReady(pm->parametersReady());
 }
 
-double M22FactGroup::_parameter(const QString &key) const
+double M22FactGroup::_parameter(const QString& key) const
 {
-    auto *pm = _vehicle->parameterManager();
+    auto* pm = _vehicle->parameterManager();
     return pm->parameterExists(-1, key) ? pm->getParameter(-1, key)->rawValue().toDouble() : qQNaN();
 }
 
 bool M22FactGroup::matchesFrame() const
 {
-    return _vehicle->parameterManager()->parametersReady()
-           && _parameter(QStringLiteral("FRAME_CLASS")) == 7 && _parameter(QStringLiteral("FRAME_TYPE")) == 24
-           && std::isfinite(_parameter(QStringLiteral("TTLT_ENABLE")));
+    return _vehicle->parameterManager()->parametersReady() && _parameter(QStringLiteral("FRAME_CLASS")) == 7 &&
+           _parameter(QStringLiteral("FRAME_TYPE")) == 24 && std::isfinite(_parameter(QStringLiteral("TTLT_ENABLE")));
 }
 
 void M22FactGroup::_parametersReady(bool ready)
@@ -102,12 +102,13 @@ void M22FactGroup::_parametersReady(bool ready)
     if (!m22) {
         _timer.stop();
         _offAt = _trueAt = _rtzAt = _rcAt = -1;
+        _pitchChannel = _returnChannel = 0;
         _tilting = false;
         _setTelemetryAvailable(false);
         _finish({});
         return;
     }
-    auto *pm = _vehicle->parameterManager();
+    auto* pm = _vehicle->parameterManager();
     for (int i = 1; i <= 6; ++i) {
         const auto key = QStringLiteral("FLTMODE%1").arg(i);
         if (pm->parameterExists(-1, key)) {
@@ -117,7 +118,7 @@ void M22FactGroup::_parametersReady(bool ready)
     for (int i = 1; i <= 18; ++i) {
         const auto key = QStringLiteral("RC%1_OPTION").arg(i);
         if (pm->parameterExists(-1, key)) {
-            auto *fact = pm->getParameter(-1, key);
+            auto* fact = pm->getParameter(-1, key);
             labelOption(fact, 221, tr("M22 变姿控制"));
             labelOption(fact, 222, tr("M22 回零"));
             labelOption(fact, 223, tr("M22 六自由度平移"));
@@ -126,10 +127,10 @@ void M22FactGroup::_parametersReady(bool ready)
     _timer.start();
 }
 
-void M22FactGroup::handleMessage(Vehicle *vehicle, const mavlink_message_t &message)
+void M22FactGroup::handleMessage(Vehicle* vehicle, const mavlink_message_t& message)
 {
-    if (!vehicle || vehicle != _vehicle || message.msgid != MAVLINK_MSG_ID_NAMED_VALUE_FLOAT
-        || message.sysid != vehicle->id() || message.compid != vehicle->defaultComponentId()) {
+    if (!vehicle || vehicle != _vehicle || message.msgid != MAVLINK_MSG_ID_NAMED_VALUE_FLOAT ||
+        message.sysid != vehicle->id() || message.compid != vehicle->defaultComponentId()) {
         return;
     }
     mavlink_named_value_float_t data{};
@@ -168,10 +169,45 @@ double M22FactGroup::maxRate() const
     return std::isfinite(rate) && rate >= 0.1 ? rate : 0.;
 }
 
+int M22FactGroup::_radioPwm(int channel) const
+{
+    if (!_recognized || channel <= 0 || !_fresh(_rcAt) || _vehicle->vehicleLinkManager()->communicationLost()) {
+        return 0;
+    }
+    const int pwm = _channels.value(channel - 1);
+    return pwm >= 900 && pwm <= 2100 ? pwm : 0;
+}
+
+QVariant M22FactGroup::stickCentered() const
+{
+    // An invalid QVariant is distinct from a valid stick outside the dead zone.
+    const int pwm = _radioPwm(_pitchChannel);
+    if (!pwm) {
+        return {};
+    }
+    const auto prefix = QStringLiteral("RC%1_").arg(_pitchChannel);
+    const double trim = _parameter(prefix + QStringLiteral("TRIM"));
+    const double dz = _parameter(prefix + QStringLiteral("DZ"));
+    if (!std::isfinite(trim) || !std::isfinite(dz) || trim < 900 || trim > 2100 || dz < 0) {
+        return {};
+    }
+    return std::abs(pwm - trim) <= dz;
+}
+
+int M22FactGroup::returnSwitchPwm() const
+{
+    // RTZCh only confirms low vs. non-low. Reject inconsistent or stale samples.
+    const int pwm = _radioPwm(_returnChannel);
+    if (!pwm || !_fresh(_rtzAt) || _rtzCh.rawValue().toDouble() != (pwm < 1500 ? 0.0 : 1.0)) {
+        return 0;
+    }
+    return pwm;
+}
+
 QString M22FactGroup::_controlBlock() const
 {
-    if (!_recognized || MultiVehicleManager::instance()->activeVehicle() != _vehicle
-        || _vehicle->vehicleLinkManager()->communicationLost() || !_fresh(_offAt) || !_fresh(_trueAt) || !_fresh(_rtzAt)) {
+    if (!_recognized || MultiVehicleManager::instance()->activeVehicle() != _vehicle ||
+        _vehicle->vehicleLinkManager()->communicationLost() || !_fresh(_offAt) || !_fresh(_trueAt) || !_fresh(_rtzAt)) {
         return tr("等待当前飞机的变姿遥测");
     }
     if (!matchesFrame() || _parameter(QStringLiteral("TTLT_ENABLE")) != 1 || maxAngle() <= 0 || maxRate() <= 0) {
@@ -180,15 +216,11 @@ QString M22FactGroup::_controlBlock() const
     if (!_fresh(_rcAt) || _pitchChannel <= 0 || _returnChannel <= 0) {
         return tr("等待遥控器通道 221 和 222 的有效信号");
     }
-    const int rtz = _channels.value(_returnChannel - 1);
-    if (_rtzCh.rawValue().toDouble() != 0 || rtz < 900 || rtz >= 1500) {
+    const int rtz = returnSwitchPwm();
+    if (!rtz || rtz >= 1500) {
         return tr("回零开关未在低位");
     }
-    const int pitch = _channels.value(_pitchChannel - 1);
-    const auto prefix = QStringLiteral("RC%1_").arg(_pitchChannel);
-    const double trim = _parameter(prefix + QStringLiteral("TRIM"));
-    const double dz = _parameter(prefix + QStringLiteral("DZ"));
-    if (pitch < 900 || pitch > 2100 || !(std::abs(pitch - trim) <= dz)) {
+    if (!stickCentered().toBool()) {
         return tr("变姿杆未回中或未校准");
     }
     return {};
@@ -201,23 +233,23 @@ QString M22FactGroup::inhibit() const
 
 void M22FactGroup::requestTilt(double angle, double rate)
 {
-    if (!_timer.isActive() || !inhibit().isEmpty() || !std::isfinite(angle) || !std::isfinite(rate)
-        || std::abs(angle) > maxAngle() || rate < 0 || rate > maxRate() || (rate > 0 && rate < 0.1)
-        || _vehicle->isMavCommandPending(_vehicle->defaultComponentId(), MAV_CMD_USER_1)) {
+    if (!_timer.isActive() || !inhibit().isEmpty() || !std::isfinite(angle) || !std::isfinite(rate) ||
+        std::abs(angle) > maxAngle() || rate < 0 || rate > maxRate() || (rate > 0 && rate < 0.1) ||
+        _vehicle->isMavCommandPending(_vehicle->defaultComponentId(), MAV_CMD_USER_1)) {
         return;
     }
     _target = angle;
     _settledAt = -1;
     _waitingAck = true;
-    _deadline = _clock.elapsed() + 5000 + qRound64(1000 * std::abs(angle - _pitOff.rawValue().toDouble())
-                                                   / (rate > 0 ? rate : maxRate()));
+    _deadline = _clock.elapsed() + 5000 +
+                qRound64(1000 * std::abs(angle - _pitOff.rawValue().toDouble()) / (rate > 0 ? rate : maxRate()));
     _progress = tr("已发送，等待飞控确认");
     emit stateChanged();
-    _vehicle->sendMavCommand(_vehicle->defaultComponentId(), MAV_CMD_USER_1, false,
-                             rate > 0 ? 1.f : 0.f, static_cast<float>(angle), static_cast<float>(rate));
+    _vehicle->sendMavCommand(_vehicle->defaultComponentId(), MAV_CMD_USER_1, false, rate > 0 ? 1.f : 0.f,
+                             static_cast<float>(angle), static_cast<float>(rate));
 }
 
-void M22FactGroup::_finish(const QString &text)
+void M22FactGroup::_finish(const QString& text)
 {
     _waitingAck = _tracking = false;
     _progress = text;
@@ -228,8 +260,8 @@ void M22FactGroup::_tick()
 {
     const auto now = _clock.elapsed();
     const bool current = MultiVehicleManager::instance()->activeVehicle() == _vehicle;
-    const bool valid = _fresh(_offAt) && _fresh(_trueAt) && _fresh(_rtzAt)
-                       && !_vehicle->vehicleLinkManager()->communicationLost();
+    const bool valid =
+        _fresh(_offAt) && _fresh(_trueAt) && _fresh(_rtzAt) && !_vehicle->vehicleLinkManager()->communicationLost();
     _setTelemetryAvailable(valid);
     _pitchChannel = _returnChannel = 0;
     for (int i = 1; i <= 18; ++i) {

@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 
@@ -9,7 +11,8 @@ Item {
 
     anchors.top: parent.top
     anchors.bottom: parent.bottom
-    width: readout.width + ScreenTools.defaultFontPixelWidth * 2
+    objectName: "toolbar_m22Indicator"
+    width: readout.width
     readonly property var aircraft: QGroundControl.multiVehicleManager.activeVehicle
     readonly property var tilt: aircraft && aircraft.factGroupNames.includes("m22") ? aircraft.getFactGroup("m22") : null
     property bool showIndicator: !!tilt && tilt.recognized
@@ -17,28 +20,109 @@ Item {
     readonly property real offset: live ? tilt.pitOff.rawValue : NaN
     readonly property real actual: live ? tilt.pitTrue.rawValue : NaN
 
+    readonly property var centered: live ? tilt.stickCentered : null
+    readonly property int returnPwm: live ? tilt.returnSwitchPwm : 0
+    readonly property bool atZero: live && offset === 0
+    readonly property string stickText: centered === true ? qsTr("回中") : centered === false ? qsTr("未回中") : "—"
+    readonly property string switchText: {
+        if (!returnPwm || returnPwm >= 2100) return "—"
+        if (returnPwm < 1500) return qsTr("低位")
+        return returnPwm > 1800 ? qsTr("高位") : qsTr("中位")
+    }
+
     function degrees(value) {
-        return isFinite(value) ? value.toFixed(1) + "°" : "—"
+        if (!isFinite(value)) return "—"
+        return (Math.abs(value) < 0.05 ? "0.0" : value.toFixed(1)) + "°"
+    }
+
+    function channelLabel(label, channel) {
+        return channel > 0 ? label + " · CH" + channel : label
     }
 
     QGCPalette { id: tiltPalette; colorGroupEnabled: true }
 
-    Column {
-        id: readout
-        anchors.centerIn: parent
-        QGCLabel {
-            text: control.live ? qsTr("实际 %1").arg(control.degrees(control.actual)) : qsTr("变姿数据中断")
-            color: control.live ? tiltPalette.text : tiltPalette.colorOrange
-            font.bold: true
+    // Keep the touch target and adjacent battery indicator steady as values change.
+    component Reading: Column {
+        id: cell
+        required property string caption
+        required property string reading
+        required property string sample
+        property string captionSample: caption
+        property color ink: tiltPalette.text
+        anchors.verticalCenter: parent.verticalCenter
+        width: Math.ceil(Math.max(sampleWidth.advanceWidth, titleWidth.advanceWidth))
+        TextMetrics {
+            id: sampleWidth
+            font: valueLabel.font
+            text: cell.sample
+        }
+        TextMetrics {
+            id: titleWidth
+            font: titleLabel.font
+            text: cell.captionSample
         }
         QGCLabel {
-            text: qsTr("指令 %1").arg(control.degrees(control.offset))
+            id: titleLabel
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: cell.caption
             font.pointSize: ScreenTools.smallFontPointSize
         }
+        QGCLabel {
+            id: valueLabel
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: cell.reading
+            font.bold: true
+            color: cell.ink
+        }
     }
+
+    Row {
+        id: readout
+        anchors.verticalCenter: parent.verticalCenter
+        height: parent.height
+        spacing: ScreenTools.defaultFontPixelWidth * 1.4
+
+        QGCColoredImage {
+            anchors.verticalCenter: parent.verticalCenter
+            height: parent.height * 0.92
+            width: height
+            sourceSize.height: height
+            source: "/qmlimages/Quad.svg"
+            fillMode: Image.PreserveAspectFit
+            color: control.live ? tiltPalette.text : tiltPalette.colorOrange
+        }
+        Reading {
+            caption: control.live ? qsTr("实际") : qsTr("数据中断")
+            captionSample: qsTr("数据中断")
+            reading: control.degrees(control.actual)
+            sample: "-180.0°"
+            ink: control.live ? tiltPalette.text : tiltPalette.colorOrange
+        }
+        Reading {
+            caption: control.atZero ? qsTr("指令归零") : qsTr("指令")
+            captionSample: qsTr("指令归零")
+            reading: control.degrees(control.offset)
+            sample: "-120.0°"
+        }
+        Reading {
+            caption: qsTr("变姿杆")
+            reading: control.stickText
+            sample: qsTr("未回中")
+            ink: control.centered === true ? tiltPalette.colorGreen
+                 : control.centered === false ? tiltPalette.colorRed : tiltPalette.colorOrange
+        }
+        Reading {
+            caption: qsTr("回零开关")
+            reading: control.switchText
+            sample: qsTr("低位")
+            ink: control.returnPwm > 0 && control.returnPwm < 1500 ? tiltPalette.text : tiltPalette.colorOrange
+        }
+    }
+
     MouseArea {
         anchors.fill: parent
-        onClicked: mainWindow.showIndicatorDrawer(tiltPage, control)
+        readonly property var hostWindow: control.Window.window
+        onClicked: if (hostWindow) hostWindow.showIndicatorDrawer(tiltPage, control)
     }
     Component {
         id: tiltPage
@@ -70,8 +154,12 @@ Item {
                         labelText: control.degrees(control.actual - control.offset)
                     }
                     LabelledLabel {
-                        label: qsTr("回零开关")
-                        labelText: !control.live ? "—" : (panel.group.rtzCh.rawValue === 0 ? qsTr("低位") : qsTr("非低位或无效"))
+                        label: control.channelLabel(qsTr("变姿杆"), panel.group ? panel.group.pitchChannel : 0)
+                        labelText: control.stickText
+                    }
+                    LabelledLabel {
+                        label: control.channelLabel(qsTr("回零开关"), panel.group ? panel.group.returnChannel : 0)
+                        labelText: control.switchText
                     }
                     QGCCheckBox {
                         text: qsTr("变姿时每 3 秒播报角度")
