@@ -196,4 +196,171 @@ void M22FactGroupTest::_contactForces()
     QVERIFY(qIsNaN(group.forceN()->rawValue().toDouble()));
 }
 
+namespace {
+void receiveNamedValue(M22FactGroup& group, Vehicle* vehicle, const char* name, float value, quint32 timestamp,
+                       int component = MAV_COMP_ID_AUTOPILOT1)
+{
+    mavlink_named_value_float_t data{};
+    qstrncpy(data.name, name, sizeof(data.name));
+    data.time_boot_ms = timestamp;
+    data.value = value;
+    mavlink_message_t msg{};
+    mavlink_msg_named_value_float_encode(vehicle->id(), component, &msg, &data);
+    group.handleMessage(vehicle, msg);
+}
+
+void receiveFloatParameter(M22FactGroup& group, Vehicle* vehicle, const char* name, float value)
+{
+    mavlink_param_value_t param{};
+    qstrncpy(param.param_id, name, sizeof(param.param_id));
+    param.param_type = MAV_PARAM_TYPE_REAL32;
+    param.param_value = value;
+    param.param_index = UINT16_MAX;
+    mavlink_message_t msg{};
+    mavlink_msg_param_value_encode(vehicle->id(), vehicle->defaultComponentId(), &msg, &param);
+    vehicle->parameterManager()->mavlinkMessageReceived(msg);
+    group.handleMessage(vehicle, msg);
+}
+}  // namespace
+
+void M22FactGroupTest::_forceCalibrationSupport()
+{
+    QVERIFY(_vehicle);
+    M22FactGroup group(_vehicle);
+    auto* cal = group.forceCalibration();
+    auto* pm = _vehicle->parameterManager();
+    pm->getParameter(-1, QStringLiteral("FRAME_CLASS"))->containerSetRawValue(7);
+    pm->getParameter(-1, QStringLiteral("FRAME_TYPE"))->containerSetRawValue(24);
+    receiveFloatParameter(group, _vehicle, "TTLT_ENABLE", 1);
+    group._parametersReady(true);
+    QVERIFY(group.recognized());
+    QVERIFY(!cal->supported());
+    receiveNamedValue(group, _vehicle, "FrcCalS", 1, 1);
+    QVERIFY(!cal->busy());
+    receiveFloatParameter(group, _vehicle, "TTLT_FRC_BZ", 0);
+    group._parametersReady(true);
+    QVERIFY(cal->supported());
+    QVERIFY(!cal->canStart());
+    receiveNamedValue(group, _vehicle, "ForceN", 0, 2);
+    QVERIFY(cal->canStart());
+    pm->getParameter(-1, QStringLiteral("FRAME_TYPE"))->containerSetRawValue(0);
+    group._parametersReady(true);
+    QVERIFY(!cal->supported());
+    QVERIFY(!cal->canStart());
+}
+
+void M22FactGroupTest::_forceCalibrationSequence()
+{
+    QVERIFY(_vehicle);
+    M22FactGroup group(_vehicle);
+    group._recognized = true;
+    auto* cal = group.forceCalibration();
+    cal->setSupported(true);
+    const auto state = [&](int code, quint32 stamp) { receiveNamedValue(group, _vehicle, "FrcCalS", code, stamp); };
+    state(1, 100);
+    receiveNamedValue(group, _vehicle, "ForceN", 0.125f, 100);
+    receiveNamedValue(group, _vehicle, "FrcRaw", -1.25f, 100);
+    receiveNamedValue(group, _vehicle, "PitTrue", 4.5f, 100);
+    QCOMPARE(cal->pitch(), 4.5);
+    QCOMPARE(group.frcRaw()->rawValue().toDouble(), -1.25);
+    QVERIFY(cal->canConfirm());
+    QVERIFY(!cal->canStart());
+    state(11, 200);
+    QVERIFY(!cal->canConfirm());
+    receiveNamedValue(group, _vehicle, "FrcCalP", 61, 200);
+    QCOMPARE(cal->progress(), 61.);
+    receiveNamedValue(group, _vehicle, "FrcCalP", 0, 300);
+    receiveNamedValue(group, _vehicle, "FrcCalP", 85, 250);  // Delayed progress before the reset.
+    receiveNamedValue(group, _vehicle, "FrcCalP", 101, 350);
+    QCOMPARE(cal->progress(), 0.);
+    state(2, 400);
+    state(11, 200);
+    QCOMPARE(cal->state(), 2);
+    state(12, 500);
+    state(2, 600);  // Retry the same pose after noise.
+    QVERIFY(cal->canConfirm());
+    state(12, 700);
+    state(3, 800);
+    state(13, 900);
+    // Simulate the FC's one-shot success status and parameter replies.
+    state(20, 1000);
+    QVERIFY(!cal->resultsReady());
+    QCOMPARE(cal->progress(), 100.);
+    receiveFloatParameter(group, _vehicle, "TTLT_FRC_MASS", 0.142f);
+    receiveFloatParameter(group, _vehicle, "TTLT_FRC_OFS", 0.34f);
+    QVERIFY(!cal->resultsReady());
+    receiveFloatParameter(group, _vehicle, "TTLT_FRC_BZ", -0.028f);
+    QVERIFY(cal->resultsReady());
+    state(0, 11000);
+    QCOMPARE(cal->outcome(), 20);
+    QVERIFY(cal->resultsReady());
+    state(1, 12000);
+    QVERIFY(!cal->resultsReady());
+    state(11, 12200);
+    state(21, 13000);
+    state(0, 23000);
+    QCOMPARE(cal->outcome(), 21);
+    QVERIFY(!cal->resultsReady());
+    QVERIFY(!_vehicle->parameterManager()->pendingWrites());
+}
+
+void M22FactGroupTest::_forceCalibrationGuards()
+{
+    QVERIFY(_vehicle && _mockLink);
+    M22FactGroup group(_vehicle);
+    group._recognized = true;
+    auto* cal = group.forceCalibration();
+    cal->setSupported(true);
+    receiveNamedValue(group, _vehicle, "FrcCalS", 1, 1, MAV_COMP_ID_CAMERA);
+    receiveNamedValue(group, _vehicle, "FrcCalS", 1.5f, 2);
+    receiveNamedValue(group, _vehicle, "FrcCalS", 9, 3);
+    receiveNamedValue(group, _vehicle, "FrcCalS", qQNaN(), 4);
+    QVERIFY(!cal->busy());
+    cal->start();
+    QVERIFY(!cal->pending());
+    receiveNamedValue(group, _vehicle, "FrcCalS", 2, 5);
+    QVERIFY(!cal->canConfirm());
+    QVERIFY(cal->canCancel());
+    receiveNamedValue(group, _vehicle, "ForceN", 0, 5);
+    cal->confirm(1);
+    QVERIFY(!cal->pending());
+    QVERIFY(cal->canConfirm());
+    cal->_pending = M22ForceCalibration::Confirm;
+    QVERIFY(!cal->canConfirm());
+    cal->_commandResult(_vehicle->id(), MAV_COMP_ID_CAMERA, MAV_CMD_USER_2, MAV_RESULT_ACCEPTED, 0);
+    QVERIFY(cal->pending());
+    cal->_commandResult(_vehicle->id(), _vehicle->defaultComponentId(), MAV_CMD_USER_2, MAV_RESULT_TEMPORARILY_REJECTED,
+                        Vehicle::MavCmdResultCommandResultOnly);
+    QCOMPARE(cal->state(), 2);
+    QVERIFY(cal->canConfirm());
+    cal->_stateAt = -1;
+    QVERIFY(cal->stale());
+    QVERIFY(!cal->canConfirm());
+    QVERIFY(cal->canCancel());
+    receiveNamedValue(group, _vehicle, "FrcCalS", 2, 6);
+    QVERIFY(!cal->stale());
+    receiveNamedValue(group, _vehicle, "FrcRaw", 1.5f, 6);
+    group._expireForces(group._clock.elapsed() + 1200);
+    QVERIFY(qIsNaN(group.frcRaw()->rawValue().toDouble()));
+    QVERIFY(!cal->canConfirm());
+    cal->_pending = M22ForceCalibration::Cancel;
+    cal->_commandResult(_vehicle->id(), _vehicle->defaultComponentId(), MAV_CMD_USER_2, MAV_RESULT_ACCEPTED,
+                        Vehicle::MavCmdResultCommandResultOnly);
+    QVERIFY(!cal->busy());
+    QVERIFY(!cal->canStart());
+    receiveNamedValue(group, _vehicle, "ForceN", 0, 7);
+    mavlink_message_t msg{};
+    mavlink_msg_heartbeat_pack_chan(_vehicle->id(), _vehicle->defaultComponentId(), _mockLink->mavlinkChannel(), &msg,
+                                    _vehicle->vehicleType(), MAV_AUTOPILOT_ARDUPILOTMEGA, MAV_MODE_FLAG_SAFETY_ARMED, 0,
+                                    MAV_STATE_ACTIVE);
+    _mockLink->respondWithMavlinkMessage(msg);
+    QTRY_VERIFY_WITH_TIMEOUT(_vehicle->armed(), TestTimeout::longMs());
+    QVERIFY(!cal->canStart());
+    cal->start();
+    QVERIFY(!cal->pending());
+    group._parametersReady(false);
+    QVERIFY(!cal->supported());
+    QVERIFY(cal->messages().isEmpty());
+}
+
 UT_REGISTER_TEST(M22FactGroupTest, TestLabel::Integration, TestLabel::Vehicle)

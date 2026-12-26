@@ -15,4 +15,7 @@ private slots:
     void _flightModes();
     void _parameterLabels();
     void _contactForces();
+    void _forceCalibrationSupport();
+    void _forceCalibrationSequence();
+    void _forceCalibrationGuards();
 };

@@ -14,9 +14,12 @@ SetupPage {
 
             FactPanelController { id: controller }
             readonly property var aircraft: controller.vehicle
+            readonly property var tilt: aircraft && aircraft.factGroupNames.includes("m22") ? aircraft.getFactGroup("m22") : null
+            readonly property bool calibrating: !!tilt && tilt.forceCalibration.busy
             readonly property bool writable: !!aircraft && aircraft === QGroundControl.multiVehicleManager.activeVehicle
                                              && aircraft.parameterManager.parametersReady && !aircraft.armed
                                              && !aircraft.vehicleLinkManager.communicationLost
+                                             && !calibrating
             readonly property var sections: [
                 [qsTr("变姿控制"), [
                     ["TTLT_ENABLE", "变姿使能"], ["TTLT_PIT_MAX", "最大变姿角 (°)"],
@@ -43,6 +46,13 @@ SetupPage {
                 [qsTr("TiltPos 水平抗扰"), [
                     ["TTLT_BF_VP", "水平速度环 P"], ["TTLT_BF_VI", "水平速度环 I"],
                     ["TTLT_BF_DWO", "扰动观测器带宽"], ["TTLT_BF_DLAM", "扰动补偿系数"]
+                ]],
+                [qsTr("力传感器"), [
+                    ["TTLT_FRC_SCL", "量程系数", -10, 10],
+                    ["TTLT_FRC_OFS", "无载零偏 (N)"],
+                    ["TTLT_FRC_MASS", "探头轴向等效质量 (kg)", 0, 2],
+                    ["TTLT_FRC_BZ", "横向弯矩串扰系数 (+Z，kg)", -1, 1, 0],
+                    ["TTLT_FRC_FILT", "加速度滤波截止频率 (Hz)", 0, 30]
                 ]],
                 [qsTr("TiltContact 接触控制"), [
                     ["TCNT_MASS", "整机质量 (kg)"], ["TCNT_F_MIN", "最小目标力 (N)"],
@@ -88,7 +98,8 @@ SetupPage {
             QGCLabel {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: page.writable ? qsTr("仅显示本机固件提供的参数。修改后逐项确认写入。")
+                text: page.calibrating ? qsTr("请先在传感器页完成或取消力传感器校准。")
+                      : page.writable ? qsTr("仅显示本机固件提供的参数。修改后逐项确认写入。")
                                     : qsTr("请在连接正常、飞机上锁后修改参数。")
             }
             Repeater {
@@ -107,6 +118,12 @@ SetupPage {
                         Layout.preferredWidth: ScreenTools.defaultFontPixelWidth * 32
                         spacing: 0
                         QGCLabel { text: row.modelData[1] }
+                        QGCLabel {
+                            visible: row.modelData.length >= 4
+                            font.pointSize: ScreenTools.smallFontPointSize
+                            text: visible ? qsTr("范围 %1 至 %2").arg(row.modelData[2]).arg(row.modelData[3])
+                                            + (row.modelData.length > 4 ? qsTr("，默认 %1").arg(row.modelData[4]) : "") : ""
+                        }
                         QGCLabel {
                             font.pointSize: ScreenTools.smallFontPointSize
                             text: row.modelData[0] + "   " + (row.param ? row.param.enumOrValueString : "")
@@ -142,6 +159,11 @@ SetupPage {
                                 const error = row.param.validate(number.text, false)
                                 if (error || !number.text.trim() || !isFinite(Number(number.text))) {
                                     number.showValidationError(error || qsTr("数值无效"), row.param.valueString)
+                                    return
+                                }
+                                if (row.modelData.length >= 4 &&
+                                        (Number(number.text) < row.modelData[2] || Number(number.text) > row.modelData[3])) {
+                                    number.showValidationError(qsTr("请输入 %1 至 %2 之间的数值").arg(row.modelData[2]).arg(row.modelData[3]), row.param.valueString)
                                     return
                                 }
                                 number.clearValidationError()

@@ -17,6 +17,8 @@ target_sources(${CMAKE_PROJECT_NAME}
         ArduCopterFirmwarePlugin.h
         M22FactGroup.cc
         M22FactGroup.h
+        M22ForceCalibration.cc
+        M22ForceCalibration.h
         ArduPlaneFirmwarePlugin.cc
         ArduPlaneFirmwarePlugin.h
         ArduRoverFirmwarePlugin.cc

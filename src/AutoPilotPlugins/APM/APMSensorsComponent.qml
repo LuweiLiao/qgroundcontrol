@@ -15,8 +15,20 @@ SetupPage {
         id:             sensorsPageComponent
 
         Item {
+            id: sensorContent
             width:  availableWidth
             height: availableHeight
+
+            readonly property var aircraft: controller.vehicle
+            readonly property var tilt: aircraft && aircraft.factGroupNames.includes("m22") ? aircraft.getFactGroup("m22") : null
+            readonly property var forceCal: tilt && tilt.forceCalibration.supported ? tilt.forceCalibration : null
+            readonly property bool forceBusy: !!forceCal && forceCal.busy && !forceCal.stale
+            property bool forceOpen: false
+            readonly property bool showForce: !!forceCal && !controller.calibrationActive && (forceOpen || forceBusy)
+            readonly property bool blockNavigation: controller.calibrationActive || forceBusy
+            onForceBusyChanged: if (forceBusy) forceOpen = true
+            onBlockNavigationChanged: globals.navigationBlockedReason = blockNavigation
+                                      ? qsTr("Complete or cancel the current calibration first") : ""
 
             // Help text which is shown both in the status text area prior to pressing a cal button and in the
             // pre-calibration dialog.
@@ -170,14 +182,6 @@ SetupPage {
 
                 onSetAllCalButtonsEnabled: (enabled) => {
                     buttonColumn.enabled = enabled
-                }
-
-                onCalibrationActiveChanged: {
-                    if (controller.calibrationActive) {
-                        globals.navigationBlockedReason = qsTr("Complete or cancel the current calibration first")
-                    } else {
-                        globals.navigationBlockedReason = ""
-                    }
                 }
             }
 
@@ -698,6 +702,7 @@ SetupPage {
 
                     IndicatorButton {
                         objectName:     "sensorsSetup_calibrateAccel"
+                        enabled:        !sensorContent.showForce
                         width:          _buttonWidth
                         text:           qsTr("Accelerometer")
                         indicatorGreen: !accelCalNeeded
@@ -710,6 +715,7 @@ SetupPage {
 
                     IndicatorButton {
                         objectName:     "sensorsSetup_calibrateCompass"
+                        enabled:        !sensorContent.showForce
                         width:          _buttonWidth
                         text:           qsTr("Compass")
                         indicatorGreen: !compassCalNeeded
@@ -726,6 +732,7 @@ SetupPage {
                     QGCButton {
                         width:  _buttonWidth
                         text:   _levelHorizonText
+                        enabled: !sensorContent.showForce
 
                         readonly property string _levelHorizonText: qsTr("Level Horizon")
 
@@ -742,8 +749,19 @@ SetupPage {
                     }
 
                     QGCButton {
+                        objectName: "sensorsSetup_calibrateForce"
+                        width:      sensorContent._buttonWidth
+                        text:       qsTr("力传感器")
+                        visible:    !!sensorContent.forceCal
+                        checked:    sensorContent.showForce
+                        enabled:    !controller.calibrationActive && !sensorContent.forceBusy
+                        onClicked:  sensorContent.forceOpen = !sensorContent.forceOpen
+                    }
+
+                    QGCButton {
                         width:      _buttonWidth
                         text:       qsTr("Gyro")
+                        enabled:    !sensorContent.showForce
                         visible:    globals.activeVehicle && (globals.activeVehicle.multiRotor | globals.activeVehicle.rover | globals.activeVehicle.sub)
                         onClicked:  QGroundControl.showMessageDialog(sensorsPage, qsTr("Calibrate Gyro"),
                                                                  qsTr("For Gyroscope calibration you will need to place your vehicle on a surface and leave it still.\n\nClick Ok to start calibration."),
@@ -754,6 +772,7 @@ SetupPage {
                     QGCButton {
                         width:      _buttonWidth
                         text:       _calibratePressureText
+                        enabled:    !sensorContent.showForce
                         onClicked:  QGroundControl.showMessageDialog(sensorsPage, _calibratePressureText,
                                                                  qsTr("Pressure calibration will set the %1 to zero at the current pressure reading. %2").arg(_altText).arg(_helpTextFW),
                                                                  Dialog.Cancel | Dialog.Ok,
@@ -767,6 +786,7 @@ SetupPage {
                     QGCButton {
                         width:      _buttonWidth
                         text:       qsTr("CompassMot")
+                        enabled:    !sensorContent.showForce
                         visible:    globals.activeVehicle ? globals.activeVehicle.supports.motorInterference : false
                         onClicked:  compassMotDialogFactory.open()
                     }
@@ -774,12 +794,14 @@ SetupPage {
                     QGCButton {
                         width:      _buttonWidth
                         text:       qsTr("Sensor Settings")
+                        enabled:    !sensorContent.showForce
                         onClicked:  showOrientationsDialog(_calTypeSet)
                     }
                 } // Column - Cal Buttons
 
                 Column {
                     id:                 nextCancelColumn
+                    visible:            !sensorContent.showForce
                     anchors.topMargin:  buttonColumn.spacing
                     anchors.top:        buttonColumn.bottom
                     anchors.left:       buttonColumn.left
@@ -806,7 +828,22 @@ SetupPage {
             } // QGCFlickable - buttons
 
             /// Right column - cal area
+            Loader {
+                anchors.leftMargin: _margins
+                anchors.top:        parent.top
+                anchors.bottom:     parent.bottom
+                anchors.left:       buttonFlickable.right
+                anchors.right:      parent.right
+                active:             sensorContent.showForce
+                sourceComponent: M22ForceCalibrationView {
+                    group: sensorContent.tilt
+                    panelController: controller
+                    onCloseRequested: sensorContent.forceOpen = false
+                }
+            }
+
             Column {
+                visible:            !sensorContent.showForce
                 anchors.leftMargin: _margins
                 anchors.top:        parent.top
                 anchors.bottom:     parent.bottom

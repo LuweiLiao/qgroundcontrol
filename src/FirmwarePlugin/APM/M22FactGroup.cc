@@ -44,11 +44,11 @@ void labelOption(Fact* fact, int value, const QString& label)
 
 M22FactGroup::M22FactGroup(Vehicle* vehicle) : FactGroup(0, vehicle), _vehicle(vehicle)
 {
-    for (auto* fact : {&_pitOff, &_pitTrue, &_rtzCh, &_forceN, &_cntFdes}) {
+    for (auto* fact : {&_pitOff, &_pitTrue, &_rtzCh, &_forceN, &_frcRaw, &_cntFdes}) {
         _addFact(fact);
         fact->setRawValue(qQNaN());
     }
-    for (auto* fact : {&_forceN, &_cntFdes}) {
+    for (auto* fact : {&_forceN, &_frcRaw, &_cntFdes}) {
         fact->metaData()->setRawUnits(QStringLiteral("N"));
         fact->metaData()->setDecimalPlaces(2);
     }
@@ -105,6 +105,7 @@ bool M22FactGroup::matchesFrame() const
 void M22FactGroup::_parametersReady(bool ready)
 {
     const bool m22 = ready && matchesFrame();
+    _calibration.setSupported(m22 && _vehicle->parameterManager()->parameterExists(-1, QStringLiteral("TTLT_FRC_BZ")));
     if (m22 != _recognized) {
         _recognized = m22;
         emit recognizedChanged();
@@ -143,20 +144,30 @@ void M22FactGroup::_parametersReady(bool ready)
 
 void M22FactGroup::handleMessage(Vehicle* vehicle, const mavlink_message_t& message)
 {
-    if (!vehicle || vehicle != _vehicle || message.msgid != MAVLINK_MSG_ID_NAMED_VALUE_FLOAT ||
-        message.sysid != vehicle->id() || message.compid != vehicle->defaultComponentId()) {
+    if (!vehicle || vehicle != _vehicle || message.sysid != vehicle->id() ||
+        message.compid != vehicle->defaultComponentId()) {
+        return;
+    }
+    if (message.msgid == MAVLINK_MSG_ID_PARAM_VALUE && _calibration.supported()) {
+        _calibration.handleParameter(message);
+    }
+    if (message.msgid != MAVLINK_MSG_ID_NAMED_VALUE_FLOAT) {
         return;
     }
     mavlink_named_value_float_t data{};
     mavlink_msg_named_value_float_decode(&message, &data);
     const QByteArray name(data.name, sizeof(data.name));
     const auto key = name.left(name.indexOf('\0'));
-    if (_recognized && (key == "ForceN" || key == "CntFdes")) {
+    if (_calibration.supported() && (key == "FrcCalS" || key == "FrcCalP")) {
+        _calibration.handleTelemetry(key, data.value, data.time_boot_ms);
+        return;
+    }
+    if (_recognized && (key == "ForceN" || key == "CntFdes" || key == "FrcRaw")) {
         const bool target = key == "CntFdes";
         const bool valid = std::isfinite(data.value) && (!target || contactMode()) &&
                            !_vehicle->vehicleLinkManager()->communicationLost();
-        auto& receivedAt = target ? _fdesAt : _forceAt;
-        auto& fact = target ? _cntFdes : _forceN;
+        auto& receivedAt = target ? _fdesAt : (key == "FrcRaw" ? _rawAt : _forceAt);
+        auto& fact = target ? _cntFdes : (key == "FrcRaw" ? _frcRaw : _forceN);
         receivedAt = valid ? _clock.elapsed() : -1;
         fact.setRawValue(valid ? data.value : qQNaN());
         return;
@@ -185,6 +196,10 @@ bool M22FactGroup::contactMode() const
 void M22FactGroup::_expireForces(qint64 now)
 {
     const bool online = _recognized && !_vehicle->vehicleLinkManager()->communicationLost();
+    if (_rawAt >= 0 && (!online || now - _rawAt >= forceStaleMs)) {
+        _rawAt = -1;
+        _frcRaw.setRawValue(qQNaN());
+    }
     if (_forceAt >= 0 && (!online || now - _forceAt >= forceStaleMs)) {
         _forceAt = -1;
         _forceN.setRawValue(qQNaN());
@@ -249,6 +264,9 @@ int M22FactGroup::returnSwitchPwm() const
 
 QString M22FactGroup::_controlBlock() const
 {
+    if (_calibration.busy()) {
+        return tr("请先完成或取消力传感器校准");
+    }
     if (!_recognized || MultiVehicleManager::instance()->activeVehicle() != _vehicle ||
         _vehicle->vehicleLinkManager()->communicationLost() || !_fresh(_offAt) || !_fresh(_trueAt) || !_fresh(_rtzAt)) {
         return tr("等待当前飞机的变姿遥测");
@@ -303,6 +321,7 @@ void M22FactGroup::_tick()
 {
     const auto now = _clock.elapsed();
     _expireForces(now);
+    _calibration.tick(now);
     const bool current = MultiVehicleManager::instance()->activeVehicle() == _vehicle;
     const bool valid =
         _fresh(_offAt) && _fresh(_trueAt) && _fresh(_rtzAt) && !_vehicle->vehicleLinkManager()->communicationLost();

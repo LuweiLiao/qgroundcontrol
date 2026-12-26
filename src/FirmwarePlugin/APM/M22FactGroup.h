@@ -3,16 +3,20 @@
 #include <QtCore/QElapsedTimer>
 
 #include "FactGroup.h"
+#include "M22ForceCalibration.h"
 
 class M22FactGroup final : public FactGroup
 {
     Q_OBJECT
     friend class M22FactGroupTest;
+    friend class M22ForceCalibration;
     Q_PROPERTY(bool recognized READ recognized NOTIFY recognizedChanged)
     Q_PROPERTY(Fact* pitOff READ pitOff CONSTANT)
     Q_PROPERTY(Fact* pitTrue READ pitTrue CONSTANT)
     Q_PROPERTY(Fact* rtzCh READ rtzCh CONSTANT)
     Q_PROPERTY(Fact* forceN READ forceN CONSTANT)
+    Q_PROPERTY(Fact* frcRaw READ frcRaw CONSTANT)
+    Q_PROPERTY(M22ForceCalibration* forceCalibration READ forceCalibration CONSTANT)
     Q_PROPERTY(Fact* cntFdes READ cntFdes CONSTANT)
     Q_PROPERTY(bool contactMode READ contactMode NOTIFY stateChanged)
     Q_PROPERTY(int pitchChannel READ pitchChannel NOTIFY stateChanged)
@@ -42,6 +46,10 @@ public:
     Fact* rtzCh() { return &_rtzCh; }
 
     Fact* forceN() { return &_forceN; }
+
+    Fact* frcRaw() { return &_frcRaw; }
+
+    M22ForceCalibration* forceCalibration() { return &_calibration; }
 
     Fact* cntFdes() { return &_cntFdes; }
 
@@ -82,11 +90,12 @@ private:
     Fact _pitTrue{0, QStringLiteral("pitTrue"), FactMetaData::valueTypeDouble};
     Fact _rtzCh{0, QStringLiteral("rtzCh"), FactMetaData::valueTypeDouble};
     Fact _forceN{0, QStringLiteral("forceN"), FactMetaData::valueTypeDouble};
+    Fact _frcRaw{0, QStringLiteral("frcRaw"), FactMetaData::valueTypeDouble};
     Fact _cntFdes{0, QStringLiteral("cntFdes"), FactMetaData::valueTypeDouble};
     QElapsedTimer _clock;
     QTimer _timer;
     qint64 _offAt = -1, _trueAt = -1, _rtzAt = -1, _rcAt = -1;
-    qint64 _forceAt = -1, _fdesAt = -1;
+    qint64 _forceAt = -1, _rawAt = -1, _fdesAt = -1;
     qint64 _lastReport = -3000, _deadline = 0, _settledAt = -1;
     bool _recognized = false;
     bool _announce = true;
@@ -98,4 +107,5 @@ private:
     QVector<int> _channels;
     int _pitchChannel = 0;
     int _returnChannel = 0;
+    M22ForceCalibration _calibration{*this};
 };

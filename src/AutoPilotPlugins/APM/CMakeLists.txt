@@ -157,6 +157,7 @@ qt_add_qml_module(AutoPilotPluginsAPMModule
         APMAutoTuneChannelSelector.qml
         APMAdvancedTuningCopterComponent.qml
         APMM22Component.qml
+        M22ForceCalibrationView.qml
     RESOURCES
         VehicleConfig/APMFailsafes.VehicleConfig.json
         VehicleConfig/APMLogging.VehicleConfig.json
