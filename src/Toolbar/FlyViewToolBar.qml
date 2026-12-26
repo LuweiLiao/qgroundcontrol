@@ -102,6 +102,11 @@ Item {
                         Layout.fillHeight:  true
                         visible:            _activeVehicle
                     }
+
+                    M22ForceIndicator {
+                        vehicle:            control._activeVehicle
+                        Layout.alignment:   Qt.AlignVCenter
+                    }
                 }
             }
             Item {

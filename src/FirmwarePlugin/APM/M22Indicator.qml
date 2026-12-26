@@ -125,13 +125,6 @@ Item {
             sample: qsTr("低位")
             ink: control.returnPwm > 0 && control.returnPwm < 1500 ? tiltPalette.text : tiltPalette.colorOrange
         }
-        Reading {
-            visible: control.contactMode
-            caption: qsTr("实测力 / 目标力 (N)")
-            reading: control.force(control.measuredForce) + " / " + control.force(control.targetForce)
-            sample: "-99.99 / 15.00"
-            ink: isFinite(control.measuredForce) ? tiltPalette.text : tiltPalette.colorOrange
-        }
     }
 
     MouseArea {
@@ -158,13 +151,12 @@ Item {
                     heading: qsTr("轴向接触力（压墙为正）")
                     Layout.fillWidth: true
                     LabelledLabel {
-                        label: qsTr("实测力 (N)")
-                        labelText: control.force(control.measuredForce)
+                        label: qsTr("期望力 (N)")
+                        labelText: control.force(control.targetForce)
                     }
                     LabelledLabel {
-                        visible: control.contactMode
-                        label: qsTr("目标力 (N)")
-                        labelText: control.force(control.targetForce)
+                        label: qsTr("当前力 (N)")
+                        labelText: control.force(control.measuredForce)
                     }
                 }
 

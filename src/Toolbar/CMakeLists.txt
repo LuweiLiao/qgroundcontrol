@@ -19,6 +19,7 @@ qt_add_qml_module(ToolbarModule
         GPSIndicatorPage.qml
         GPSResilienceIndicator.qml
         JoystickIndicator.qml
+        M22ForceIndicator.qml
         MainStatusIndicator.qml
         MainStatusIndicatorOfflinePage.qml
         ModeIndicator.qml
