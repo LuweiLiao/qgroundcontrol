@@ -11,7 +11,8 @@ public:
 
     QStringList setupCompleteChangedTriggerList() const override { return {}; }
     QString name() const override { return tr("M22 倾转"); }
-    QString description() const override { return tr("变姿、关节、六自由度控制和 TiltPos 参数"); }
+
+    QString description() const override { return tr("变姿、关节、六自由度控制、TiltPos 和 TiltContact 参数"); }
     QString iconResource() const override { return QStringLiteral("/qmlimages/TuningComponentIcon.png"); }
     bool requiresSetup() const override { return false; }
     bool setupComplete() const override { return true; }

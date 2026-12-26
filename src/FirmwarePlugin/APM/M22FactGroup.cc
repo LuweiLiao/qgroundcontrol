@@ -11,6 +11,7 @@
 
 namespace {
 constexpr qint64 staleMs = 2000;
+constexpr qint64 forceStaleMs = 1000;  // Five missed samples at 5 Hz.
 constexpr qint64 reportMs = 3000;
 constexpr double reportThreshold = 0.5;
 
@@ -43,9 +44,13 @@ void labelOption(Fact* fact, int value, const QString& label)
 
 M22FactGroup::M22FactGroup(Vehicle* vehicle) : FactGroup(0, vehicle), _vehicle(vehicle)
 {
-    for (auto* fact : {&_pitOff, &_pitTrue, &_rtzCh}) {
+    for (auto* fact : {&_pitOff, &_pitTrue, &_rtzCh, &_forceN, &_cntFdes}) {
         _addFact(fact);
         fact->setRawValue(qQNaN());
+    }
+    for (auto* fact : {&_forceN, &_cntFdes}) {
+        fact->metaData()->setRawUnits(QStringLiteral("N"));
+        fact->metaData()->setDecimalPlaces(2);
     }
     _clock.start();
     _timer.setInterval(200);
@@ -56,6 +61,10 @@ void M22FactGroup::initialize()
 {
     auto* pm = _vehicle->parameterManager();
     connect(pm, &ParameterManager::parametersReadyChanged, this, &M22FactGroup::_parametersReady);
+    connect(_vehicle, &Vehicle::flightModeChanged, this, [this]() {
+        _expireForces(_clock.elapsed());
+        emit stateChanged();
+    });
     connect(_vehicle, &Vehicle::rcChannelsRawChanged, this, [this](const QVector<int>& channels) {
         _channels = channels;
         _rcAt = _clock.elapsed();
@@ -83,7 +92,8 @@ void M22FactGroup::initialize()
 double M22FactGroup::_parameter(const QString& key) const
 {
     auto* pm = _vehicle->parameterManager();
-    return pm->parameterExists(-1, key) ? pm->getParameter(-1, key)->rawValue().toDouble() : qQNaN();
+    const auto* fact = pm->parameterExists(-1, key) ? pm->getParameter(-1, key) : nullptr;
+    return fact ? fact->rawValue().toDouble() : qQNaN();
 }
 
 bool M22FactGroup::matchesFrame() const
@@ -102,6 +112,7 @@ void M22FactGroup::_parametersReady(bool ready)
     if (!m22) {
         _timer.stop();
         _offAt = _trueAt = _rtzAt = _rcAt = -1;
+        _expireForces(_clock.elapsed());
         _pitchChannel = _returnChannel = 0;
         _tilting = false;
         _setTelemetryAvailable(false);
@@ -112,7 +123,9 @@ void M22FactGroup::_parametersReady(bool ready)
     for (int i = 1; i <= 6; ++i) {
         const auto key = QStringLiteral("FLTMODE%1").arg(i);
         if (pm->parameterExists(-1, key)) {
-            labelOption(pm->getParameter(-1, key), 29, QStringLiteral("TiltPos"));
+            auto* fact = pm->getParameter(-1, key);
+            labelOption(fact, tiltPosMode, QStringLiteral("TiltPos"));
+            labelOption(fact, tiltContactMode, QStringLiteral("TiltContact"));
         }
     }
     for (int i = 1; i <= 18; ++i) {
@@ -122,6 +135,7 @@ void M22FactGroup::_parametersReady(bool ready)
             labelOption(fact, 221, tr("M22 变姿控制"));
             labelOption(fact, 222, tr("M22 回零"));
             labelOption(fact, 223, tr("M22 六自由度平移"));
+            labelOption(fact, 250, tr("M22 重心在线估计"));
         }
     }
     _timer.start();
@@ -137,6 +151,16 @@ void M22FactGroup::handleMessage(Vehicle* vehicle, const mavlink_message_t& mess
     mavlink_msg_named_value_float_decode(&message, &data);
     const QByteArray name(data.name, sizeof(data.name));
     const auto key = name.left(name.indexOf('\0'));
+    if (_recognized && (key == "ForceN" || key == "CntFdes")) {
+        const bool target = key == "CntFdes";
+        const bool valid = std::isfinite(data.value) && (!target || contactMode()) &&
+                           !_vehicle->vehicleLinkManager()->communicationLost();
+        auto& receivedAt = target ? _fdesAt : _forceAt;
+        auto& fact = target ? _cntFdes : _forceN;
+        receivedAt = valid ? _clock.elapsed() : -1;
+        fact.setRawValue(valid ? data.value : qQNaN());
+        return;
+    }
     if (!std::isfinite(data.value)) {
         return;
     }
@@ -149,6 +173,25 @@ void M22FactGroup::handleMessage(Vehicle* vehicle, const mavlink_message_t& mess
     } else if (key == "RTZCh" && (data.value == 0 || data.value == 1)) {
         _rtzCh.setRawValue(data.value);
         _rtzAt = _clock.elapsed();
+    }
+}
+
+bool M22FactGroup::contactMode() const
+{
+    return _recognized && (_vehicle->baseMode() & MAV_MODE_FLAG_CUSTOM_MODE_ENABLED) &&
+           _vehicle->customMode() == tiltContactMode;
+}
+
+void M22FactGroup::_expireForces(qint64 now)
+{
+    const bool online = _recognized && !_vehicle->vehicleLinkManager()->communicationLost();
+    if (_forceAt >= 0 && (!online || now - _forceAt >= forceStaleMs)) {
+        _forceAt = -1;
+        _forceN.setRawValue(qQNaN());
+    }
+    if (_fdesAt >= 0 && (!online || !contactMode() || now - _fdesAt >= forceStaleMs)) {
+        _fdesAt = -1;
+        _cntFdes.setRawValue(qQNaN());
     }
 }
 
@@ -259,6 +302,7 @@ void M22FactGroup::_finish(const QString& text)
 void M22FactGroup::_tick()
 {
     const auto now = _clock.elapsed();
+    _expireForces(now);
     const bool current = MultiVehicleManager::instance()->activeVehicle() == _vehicle;
     const bool valid =
         _fresh(_offAt) && _fresh(_trueAt) && _fresh(_rtzAt) && !_vehicle->vehicleLinkManager()->communicationLost();

@@ -19,6 +19,9 @@ Item {
     readonly property bool live: showIndicator && tilt.telemetryAvailable
     readonly property real offset: live ? tilt.pitOff.rawValue : NaN
     readonly property real actual: live ? tilt.pitTrue.rawValue : NaN
+    readonly property bool contactMode: showIndicator && tilt.contactMode
+    readonly property real measuredForce: showIndicator ? tilt.forceN.rawValue : NaN
+    readonly property real targetForce: contactMode ? tilt.cntFdes.rawValue : NaN
 
     readonly property var centered: live ? tilt.stickCentered : null
     readonly property int returnPwm: live ? tilt.returnSwitchPwm : 0
@@ -33,6 +36,11 @@ Item {
     function degrees(value) {
         if (!isFinite(value)) return "—"
         return (Math.abs(value) < 0.05 ? "0.0" : value.toFixed(1)) + "°"
+    }
+
+    function force(value) {
+        if (!isFinite(value)) return "—"
+        return Math.abs(value) < 0.005 ? "0.00" : value.toFixed(2)
     }
 
     function channelLabel(label, channel) {
@@ -117,6 +125,13 @@ Item {
             sample: qsTr("低位")
             ink: control.returnPwm > 0 && control.returnPwm < 1500 ? tiltPalette.text : tiltPalette.colorOrange
         }
+        Reading {
+            visible: control.contactMode
+            caption: qsTr("实测力 / 目标力 (N)")
+            reading: control.force(control.measuredForce) + " / " + control.force(control.targetForce)
+            sample: "-99.99 / 15.00"
+            ink: isFinite(control.measuredForce) ? tiltPalette.text : tiltPalette.colorOrange
+        }
     }
 
     MouseArea {
@@ -137,6 +152,21 @@ Item {
                 Component.onCompleted: selected = control.aircraft
                 onReadyChanged: if (!ready) confirm.checked = false
                 spacing: ScreenTools.defaultFontPixelHeight / 2
+
+                SettingsGroupLayout {
+                    visible: control.contactMode || isFinite(control.measuredForce)
+                    heading: qsTr("轴向接触力（压墙为正）")
+                    Layout.fillWidth: true
+                    LabelledLabel {
+                        label: qsTr("实测力 (N)")
+                        labelText: control.force(control.measuredForce)
+                    }
+                    LabelledLabel {
+                        visible: control.contactMode
+                        label: qsTr("目标力 (N)")
+                        labelText: control.force(control.targetForce)
+                    }
+                }
 
                 SettingsGroupLayout {
                     heading: qsTr("M22 变姿")

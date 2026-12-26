@@ -215,11 +215,15 @@ void ArduCopterFirmwarePlugin::updateAvailableFlightModes(FlightModeList &modeLi
     _reportedModes = modeList;
     FlightModeList modes = modeList;
     if (_m22 && _m22->recognized()) {
-        constexpr uint32_t tiltPos = 29;
-        modes.removeIf([](const FirmwareFlightMode &mode) { return mode.custom_mode == tiltPos; });
-        modes.append(FirmwareFlightMode{QStringLiteral("TiltPos"), tiltPos, true, true});
-        modes.last().multiRotor = true;
-        modes.last().fixedWing = false;
+        const auto addM22Mode = [&modes](uint32_t number, const QString& name) {
+            modes.removeIf([number](const FirmwareFlightMode& mode) { return mode.custom_mode == number; });
+            FirmwareFlightMode mode{name, number, true, true};
+            mode.multiRotor = true;
+            mode.fixedWing = false;
+            modes.append(mode);
+        };
+        addM22Mode(M22FactGroup::tiltPosMode, QStringLiteral("TiltPos"));
+        addM22Mode(M22FactGroup::tiltContactMode, QStringLiteral("TiltContact"));
     }
     _updateFlightModeList(modes);
 }
@@ -229,7 +233,7 @@ FirmwarePlugin *ArduCopterFirmwarePlugin::forVehicle(Vehicle *vehicle)
     if (!vehicle || vehicle->isOfflineEditingVehicle() || vehicle->vehicleType() != MAV_TYPE_TRICOPTER) {
         return this;
     }
-    // The factory shares its plugin across aircraft. Neither mode 29 nor the
+    // The factory shares its plugin across aircraft. Neither the M22 modes nor the
     // telemetry and acknowledgement state may leak into another vehicle.
     auto *plugin = new ArduCopterFirmwarePlugin(vehicle);
     plugin->_m22 = new M22FactGroup(vehicle);

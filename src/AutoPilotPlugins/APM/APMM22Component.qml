@@ -44,9 +44,19 @@ SetupPage {
                     ["TTLT_BF_VP", "水平速度环 P"], ["TTLT_BF_VI", "水平速度环 I"],
                     ["TTLT_BF_DWO", "扰动观测器带宽"], ["TTLT_BF_DLAM", "扰动补偿系数"]
                 ]],
+                [qsTr("TiltContact 接触控制"), [
+                    ["TCNT_MASS", "整机质量 (kg)"], ["TCNT_F_MIN", "最小目标力 (N)"],
+                    ["TCNT_F_MAX", "最大目标力 (N)"], ["TCNT_F_TOUCH", "接触阈值 (N)"],
+                    ["TCNT_F_LOSS", "失接触阈值 (N)"], ["TCNT_F_OVER", "过载阈值 (N)"],
+                    ["TCNT_F_SLEW", "目标力变化率上限 (N/s)"], ["TCNT_F_FILT", "接触力滤波截止频率 (Hz)"],
+                    ["TCNT_FF_GAIN", "轴向力前馈系数"], ["TCNT_ADM_M", "导纳虚拟质量 (kg)"],
+                    ["TCNT_ADM_D", "导纳虚拟阻尼 (N·s/m)"], ["TCNT_V_APP", "接近速度上限 (m/s)"],
+                    ["TCNT_V_TANG", "切向速度上限 (m/s)"], ["TCNT_V_ADM_MAX", "导纳速度上限 (m/s)"],
+                    ["TCNT_LEAD_MAX", "轴向目标超前距离上限 (m)"], ["TCNT_LOSS_MS", "失接触判定时间 (ms)"]
+                ]],
                 [qsTr("姿态控制"), attitudeRows()],
                 [qsTr("定位源"), positioningRows()]
-            ]
+            ].filter(section => section[1].some(row => controller.parameterExists(-1, row[0])))
 
             function attitudeRows() {
                 const rows = [["ATC_ANGLE_MAX", "倾角限制"], ["ATC_INPUT_TC", "输入时间常数"]]
@@ -94,6 +104,7 @@ SetupPage {
                     spacing: ScreenTools.defaultFontPixelWidth
                     ColumnLayout {
                         Layout.fillWidth: true
+                        Layout.preferredWidth: ScreenTools.defaultFontPixelWidth * 32
                         spacing: 0
                         QGCLabel { text: row.modelData[1] }
                         QGCLabel {

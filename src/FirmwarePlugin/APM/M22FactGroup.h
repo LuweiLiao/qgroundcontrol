@@ -12,6 +12,9 @@ class M22FactGroup final : public FactGroup
     Q_PROPERTY(Fact* pitOff READ pitOff CONSTANT)
     Q_PROPERTY(Fact* pitTrue READ pitTrue CONSTANT)
     Q_PROPERTY(Fact* rtzCh READ rtzCh CONSTANT)
+    Q_PROPERTY(Fact* forceN READ forceN CONSTANT)
+    Q_PROPERTY(Fact* cntFdes READ cntFdes CONSTANT)
+    Q_PROPERTY(bool contactMode READ contactMode NOTIFY stateChanged)
     Q_PROPERTY(int pitchChannel READ pitchChannel NOTIFY stateChanged)
     Q_PROPERTY(int returnChannel READ returnChannel NOTIFY stateChanged)
     Q_PROPERTY(QVariant stickCentered READ stickCentered NOTIFY stateChanged)
@@ -23,6 +26,9 @@ class M22FactGroup final : public FactGroup
     Q_PROPERTY(bool announce MEMBER _announce NOTIFY announceChanged)
 
 public:
+    static constexpr int tiltPosMode = 29;
+    static constexpr int tiltContactMode = 30;
+
     explicit M22FactGroup(Vehicle* vehicle);
     void initialize();
     bool matchesFrame() const;
@@ -34,6 +40,12 @@ public:
     Fact* pitTrue() { return &_pitTrue; }
 
     Fact* rtzCh() { return &_rtzCh; }
+
+    Fact* forceN() { return &_forceN; }
+
+    Fact* cntFdes() { return &_cntFdes; }
+
+    bool contactMode() const;
 
     int pitchChannel() const { return _pitchChannel; }
 
@@ -58,6 +70,7 @@ signals:
 private:
     void _parametersReady(bool ready);
     void _tick();
+    void _expireForces(qint64 now);
     int _radioPwm(int channel) const;
     QString _controlBlock() const;
     double _parameter(const QString& key) const;
@@ -68,9 +81,12 @@ private:
     Fact _pitOff{0, QStringLiteral("pitOff"), FactMetaData::valueTypeDouble};
     Fact _pitTrue{0, QStringLiteral("pitTrue"), FactMetaData::valueTypeDouble};
     Fact _rtzCh{0, QStringLiteral("rtzCh"), FactMetaData::valueTypeDouble};
+    Fact _forceN{0, QStringLiteral("forceN"), FactMetaData::valueTypeDouble};
+    Fact _cntFdes{0, QStringLiteral("cntFdes"), FactMetaData::valueTypeDouble};
     QElapsedTimer _clock;
     QTimer _timer;
     qint64 _offAt = -1, _trueAt = -1, _rtzAt = -1, _rcAt = -1;
+    qint64 _forceAt = -1, _fdesAt = -1;
     qint64 _lastReport = -3000, _deadline = 0, _settledAt = -1;
     bool _recognized = false;
     bool _announce = true;
