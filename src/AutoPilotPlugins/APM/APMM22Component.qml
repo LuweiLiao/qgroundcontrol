@@ -15,7 +15,8 @@ SetupPage {
             FactPanelController { id: controller }
             readonly property var aircraft: controller.vehicle
             readonly property var tilt: aircraft && aircraft.factGroupNames.includes("m22") ? aircraft.getFactGroup("m22") : null
-            readonly property bool calibrating: !!tilt && tilt.forceCalibration.busy
+            readonly property bool calibrating: !!tilt && ((tilt.forceCalibration.busy && !tilt.forceCalibration.stale)
+                                                           || (tilt.lidarCalibration.busy && !tilt.lidarCalibration.stale))
             readonly property bool writable: !!aircraft && aircraft === QGroundControl.multiVehicleManager.activeVehicle
                                              && aircraft.parameterManager.parametersReady && !aircraft.armed
                                              && !aircraft.vehicleLinkManager.communicationLost
@@ -80,7 +81,21 @@ SetupPage {
             }
 
             function positioningRows() {
-                const rows = []
+                const rows = [
+                    ["VISO_TYPE", "外部视觉/雷达定位类型 (修改需重启)"],
+                    ["VISO_DELAY_MS", "外部定位延迟补偿 (ms，动捕15 / 雷达20–30)"],
+                    ["VISO_POS_M_NSE", "外部定位位置噪声标准差 (m)"],
+                    ["VISO_VEL_M_NSE", "外部定位速度噪声标准差 (m/s)"],
+                    ["VISO_YAW_M_NSE", "外部定位航向噪声标准差 (rad)"],
+                    ["VISO_POS_X", "外部定位安装偏移 X (m，M22请保持0)"],
+                    ["VISO_POS_Y", "外部定位安装偏移 Y (m，M22请保持0)"],
+                    ["VISO_POS_Z", "外部定位安装偏移 Z (m，M22请保持0)"],
+                    ["VISO_ORIENT", "外部定位坐标系朝向 (0=默认NED)"],
+                    ["VISO_QUAL_MIN", "最低质量门限 (MAVLink请保持0)"],
+                    ["VISO_SCALE", "外部定位尺度系数 (雷达请保持1)"],
+                    ["EK3_SRC_OPTIONS", "EKF3 定位源选项"],
+                    ["GPS1_TYPE", "主 GPS 类型 (室内请设 0)"]
+                ]
                 for (const set of [1, 2, 3]) {
                     for (const item of [["POSXY", "水平位置"], ["VELXY", "水平速度"], ["POSZ", "高度"],
                                         ["VELZ", "竖直速度"], ["YAW", "航向"]]) {
@@ -98,7 +113,7 @@ SetupPage {
             QGCLabel {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: page.calibrating ? qsTr("请先在传感器页完成或取消力传感器校准。")
+                text: page.calibrating ? qsTr("请先在传感器页完成或取消当前校准。")
                       : page.writable ? qsTr("仅显示本机固件提供的参数。修改后逐项确认写入。")
                                     : qsTr("请在连接正常、飞机上锁后修改参数。")
             }

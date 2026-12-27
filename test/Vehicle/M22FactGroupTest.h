@@ -18,4 +18,7 @@ private slots:
     void _forceCalibrationSupport();
     void _forceCalibrationSequence();
     void _forceCalibrationGuards();
+    void _lidarCalibrationSupport();
+    void _lidarCalibrationSequence();
+    void _lidarCalibrationGuards();
 };

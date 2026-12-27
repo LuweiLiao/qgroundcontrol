@@ -106,6 +106,7 @@ void M22FactGroup::_parametersReady(bool ready)
 {
     const bool m22 = ready && matchesFrame();
     _calibration.setSupported(m22 && _vehicle->parameterManager()->parameterExists(-1, QStringLiteral("TTLT_FRC_BZ")));
+    _lidarCalibration.setSupported(m22);
     if (m22 != _recognized) {
         _recognized = m22;
         emit recognizedChanged();
@@ -144,8 +145,20 @@ void M22FactGroup::_parametersReady(bool ready)
 
 void M22FactGroup::handleMessage(Vehicle* vehicle, const mavlink_message_t& message)
 {
-    if (!vehicle || vehicle != _vehicle || message.sysid != vehicle->id() ||
-        message.compid != vehicle->defaultComponentId()) {
+    if (!vehicle || vehicle != _vehicle || message.sysid != vehicle->id()) {
+        return;
+    }
+    if (message.compid == M22LidarCalibration::companionCompId) {
+        if (_lidarCalibration.supported() && message.msgid == MAVLINK_MSG_ID_NAMED_VALUE_FLOAT) {
+            mavlink_named_value_float_t data{};
+            mavlink_msg_named_value_float_decode(&message, &data);
+            const QByteArray name(data.name, sizeof(data.name));
+            const auto key = name.left(name.indexOf('\0'));
+            _lidarCalibration.handleTelemetry(key, data.value, data.time_boot_ms);
+        }
+        return;
+    }
+    if (message.compid != vehicle->defaultComponentId()) {
         return;
     }
     if (message.msgid == MAVLINK_MSG_ID_PARAM_VALUE && _calibration.supported()) {
@@ -264,8 +277,11 @@ int M22FactGroup::returnSwitchPwm() const
 
 QString M22FactGroup::_controlBlock() const
 {
-    if (_calibration.busy()) {
+    if (_calibration.busy() && !_calibration.stale()) {
         return tr("请先完成或取消力传感器校准");
+    }
+    if (_lidarCalibration.busy() && !_lidarCalibration.stale()) {
+        return tr("请先完成或取消双雷达外参校准");
     }
     if (!_recognized || MultiVehicleManager::instance()->activeVehicle() != _vehicle ||
         _vehicle->vehicleLinkManager()->communicationLost() || !_fresh(_offAt) || !_fresh(_trueAt) || !_fresh(_rtzAt)) {
@@ -322,6 +338,7 @@ void M22FactGroup::_tick()
     const auto now = _clock.elapsed();
     _expireForces(now);
     _calibration.tick(now);
+    _lidarCalibration.tick(now);
     const bool current = MultiVehicleManager::instance()->activeVehicle() == _vehicle;
     const bool valid =
         _fresh(_offAt) && _fresh(_trueAt) && _fresh(_rtzAt) && !_vehicle->vehicleLinkManager()->communicationLost();

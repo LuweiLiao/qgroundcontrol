@@ -24,11 +24,24 @@ SetupPage {
             readonly property var forceCal: tilt && tilt.forceCalibration.supported ? tilt.forceCalibration : null
             readonly property bool forceBusy: !!forceCal && forceCal.busy && !forceCal.stale
             property bool forceOpen: false
-            readonly property bool showForce: !!forceCal && !controller.calibrationActive && (forceOpen || forceBusy)
-            readonly property bool blockNavigation: controller.calibrationActive || forceBusy
-            onForceBusyChanged: if (forceBusy) forceOpen = true
+            readonly property var lidarCal: tilt && tilt.lidarCalibration.supported ? tilt.lidarCalibration : null
+            readonly property bool lidarBusy: !!lidarCal && lidarCal.busy && !lidarCal.stale
+            property bool lidarOpen: false
+            readonly property bool showForce: !!forceCal && !controller.calibrationActive && !lidarBusy && (forceOpen || forceBusy)
+            readonly property bool showLidar: !!lidarCal && !controller.calibrationActive && !showForce && (lidarOpen || lidarBusy)
+            readonly property bool showCustomCal: showForce || showLidar
+            readonly property bool blockNavigation: controller.calibrationActive || forceBusy || lidarBusy
+            onForceBusyChanged: if (forceBusy) { forceOpen = true; lidarOpen = false }
+            onLidarBusyChanged: if (lidarBusy) { lidarOpen = true; forceOpen = false }
             onBlockNavigationChanged: globals.navigationBlockedReason = blockNavigation
                                       ? qsTr("Complete or cancel the current calibration first") : ""
+            Component.onCompleted: {
+                if (forceBusy) forceOpen = true
+                if (lidarBusy) lidarOpen = true
+                if (blockNavigation) {
+                    globals.navigationBlockedReason = qsTr("Complete or cancel the current calibration first")
+                }
+            }
 
             // Help text which is shown both in the status text area prior to pressing a cal button and in the
             // pre-calibration dialog.
@@ -702,7 +715,7 @@ SetupPage {
 
                     IndicatorButton {
                         objectName:     "sensorsSetup_calibrateAccel"
-                        enabled:        !sensorContent.showForce
+                        enabled:        !sensorContent.showCustomCal
                         width:          _buttonWidth
                         text:           qsTr("Accelerometer")
                         indicatorGreen: !accelCalNeeded
@@ -715,7 +728,7 @@ SetupPage {
 
                     IndicatorButton {
                         objectName:     "sensorsSetup_calibrateCompass"
-                        enabled:        !sensorContent.showForce
+                        enabled:        !sensorContent.showCustomCal
                         width:          _buttonWidth
                         text:           qsTr("Compass")
                         indicatorGreen: !compassCalNeeded
@@ -732,7 +745,7 @@ SetupPage {
                     QGCButton {
                         width:  _buttonWidth
                         text:   _levelHorizonText
-                        enabled: !sensorContent.showForce
+                        enabled: !sensorContent.showCustomCal
 
                         readonly property string _levelHorizonText: qsTr("Level Horizon")
 
@@ -754,14 +767,31 @@ SetupPage {
                         text:       qsTr("力传感器")
                         visible:    !!sensorContent.forceCal
                         checked:    sensorContent.showForce
-                        enabled:    !controller.calibrationActive && !sensorContent.forceBusy
-                        onClicked:  sensorContent.forceOpen = !sensorContent.forceOpen
+                        enabled:    !controller.calibrationActive && !sensorContent.forceBusy && !sensorContent.lidarBusy
+                        onClicked: {
+                            sensorContent.lidarOpen = false
+                            sensorContent.forceOpen = !sensorContent.forceOpen
+                        }
+                    }
+
+                    IndicatorButton {
+                        objectName:     "sensorsSetup_calibrateLidar"
+                        width:          sensorContent._buttonWidth
+                        text:           qsTr("双雷达")
+                        visible:        !!sensorContent.lidarCal
+                        checked:        sensorContent.showLidar
+                        indicatorGreen: !sensorContent.lidarCal || !sensorContent.lidarCal.online || sensorContent.lidarCal.calibratedActive
+                        enabled:        !controller.calibrationActive && !sensorContent.forceBusy && !sensorContent.lidarBusy
+                        onClicked: {
+                            sensorContent.forceOpen = false
+                            sensorContent.lidarOpen = !sensorContent.lidarOpen
+                        }
                     }
 
                     QGCButton {
                         width:      _buttonWidth
                         text:       qsTr("Gyro")
-                        enabled:    !sensorContent.showForce
+                        enabled:    !sensorContent.showCustomCal
                         visible:    globals.activeVehicle && (globals.activeVehicle.multiRotor | globals.activeVehicle.rover | globals.activeVehicle.sub)
                         onClicked:  QGroundControl.showMessageDialog(sensorsPage, qsTr("Calibrate Gyro"),
                                                                  qsTr("For Gyroscope calibration you will need to place your vehicle on a surface and leave it still.\n\nClick Ok to start calibration."),
@@ -772,7 +802,7 @@ SetupPage {
                     QGCButton {
                         width:      _buttonWidth
                         text:       _calibratePressureText
-                        enabled:    !sensorContent.showForce
+                        enabled:    !sensorContent.showCustomCal
                         onClicked:  QGroundControl.showMessageDialog(sensorsPage, _calibratePressureText,
                                                                  qsTr("Pressure calibration will set the %1 to zero at the current pressure reading. %2").arg(_altText).arg(_helpTextFW),
                                                                  Dialog.Cancel | Dialog.Ok,
@@ -786,7 +816,7 @@ SetupPage {
                     QGCButton {
                         width:      _buttonWidth
                         text:       qsTr("CompassMot")
-                        enabled:    !sensorContent.showForce
+                        enabled:    !sensorContent.showCustomCal
                         visible:    globals.activeVehicle ? globals.activeVehicle.supports.motorInterference : false
                         onClicked:  compassMotDialogFactory.open()
                     }
@@ -794,14 +824,14 @@ SetupPage {
                     QGCButton {
                         width:      _buttonWidth
                         text:       qsTr("Sensor Settings")
-                        enabled:    !sensorContent.showForce
+                        enabled:    !sensorContent.showCustomCal
                         onClicked:  showOrientationsDialog(_calTypeSet)
                     }
                 } // Column - Cal Buttons
 
                 Column {
                     id:                 nextCancelColumn
-                    visible:            !sensorContent.showForce
+                    visible:            !sensorContent.showCustomCal
                     anchors.topMargin:  buttonColumn.spacing
                     anchors.top:        buttonColumn.bottom
                     anchors.left:       buttonColumn.left
@@ -842,8 +872,22 @@ SetupPage {
                 }
             }
 
+            Loader {
+                anchors.leftMargin: _margins
+                anchors.top:        parent.top
+                anchors.bottom:     parent.bottom
+                anchors.left:       buttonFlickable.right
+                anchors.right:      parent.right
+                active:             sensorContent.showLidar
+                sourceComponent: M22LidarCalibrationView {
+                    group: sensorContent.tilt
+                    vehicle: sensorContent.aircraft
+                    onCloseRequested: sensorContent.lidarOpen = false
+                }
+            }
+
             Column {
-                visible:            !sensorContent.showForce
+                visible:            !sensorContent.showCustomCal
                 anchors.leftMargin: _margins
                 anchors.top:        parent.top
                 anchors.bottom:     parent.bottom

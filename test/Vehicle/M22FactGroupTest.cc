@@ -363,4 +363,259 @@ void M22FactGroupTest::_forceCalibrationGuards()
     QVERIFY(cal->messages().isEmpty());
 }
 
+void M22FactGroupTest::_lidarCalibrationSupport()
+{
+    QVERIFY(_vehicle);
+    M22FactGroup group(_vehicle);
+    auto* cal = group.lidarCalibration();
+    auto* pm = _vehicle->parameterManager();
+    pm->getParameter(-1, QStringLiteral("FRAME_CLASS"))->containerSetRawValue(7);
+    pm->getParameter(-1, QStringLiteral("FRAME_TYPE"))->containerSetRawValue(24);
+    receiveFloatParameter(group, _vehicle, "TTLT_ENABLE", 1);
+    group._parametersReady(true);
+    QVERIFY(group.recognized());
+    // Dual-LiDAR calibration requires no extra FCU parameter and stays visible offline for diagnostics.
+    QVERIFY(cal->supported());
+    QVERIFY(!cal->online());
+    QVERIFY(!cal->canStart());
+
+    // Wrong component IDs must be ignored while compid=191 brings the companion online.
+    receiveNamedValue(group, _vehicle, "LdrReady", 0x2F, 100, MAV_COMP_ID_AUTOPILOT1);
+    receiveNamedValue(group, _vehicle, "LdrReady", 0x2F, 100, MAV_COMP_ID_CAMERA);
+    QVERIFY(!cal->online());
+
+    receiveNamedValue(group, _vehicle, "LdrReady", 0x27, 200, MAV_COMP_ID_ONBOARD_COMPUTER);
+    QVERIFY(cal->online());
+    QVERIFY(cal->leftOnline());
+    QVERIFY(cal->rightOnline());
+    QVERIFY(cal->ptpLocked());
+    QVERIFY(!cal->still());
+    QVERIFY(cal->fcuSeen());
+    QVERIFY(cal->canStart());  // Start requires Left + Right + PTP + disarmed; stillness is checked at Confirm.
+
+    // Missing PTP blocks Start.
+    receiveNamedValue(group, _vehicle, "LdrReady", 0x23, 300, MAV_COMP_ID_ONBOARD_COMPUTER);
+    QVERIFY(!cal->ptpLocked());
+    QVERIFY(!cal->canStart());
+
+    pm->getParameter(-1, QStringLiteral("FRAME_TYPE"))->containerSetRawValue(0);
+    group._parametersReady(true);
+    QVERIFY(!cal->supported());
+    QVERIFY(!cal->online());
+}
+
+void M22FactGroupTest::_lidarCalibrationSequence()
+{
+    QVERIFY(_vehicle);
+    M22FactGroup group(_vehicle);
+    group._recognized = true;
+    auto* cal = group.lidarCalibration();
+    cal->setSupported(true);
+
+    const auto sendComp = [&](const char* name, float value, quint32 stamp) {
+        receiveNamedValue(group, _vehicle, name, value, stamp, MAV_COMP_ID_ONBOARD_COMPUTER);
+    };
+
+    sendComp("LdrReady", 0x2F, 100);  // Left + Right + PTP + Still + FCU
+    sendComp("LdrCalS", 0, 100);
+    sendComp("LdrPitch", -0.4f, 100);
+    sendComp("LdrRoll", -0.5f, 100);
+    sendComp("LdrSyncU", 42.5f, 100);
+    QVERIFY(cal->online());
+    QVERIFY(cal->canStart());
+    QVERIFY(qAbs(cal->pitch() - (-0.4)) < 1e-4);
+    QCOMPARE(cal->roll(), -0.5);
+    QCOMPARE(cal->syncUs(), 42.5);
+
+    // Pose 1 wait -> sample -> progress reset (shake) -> out-of-order rejected -> pose 2..4 -> solving -> success.
+    sendComp("LdrCalS", 1, 200);
+    QVERIFY(cal->canConfirm());
+    QVERIFY(!cal->canStart());
+    sendComp("LdrCalS", 11, 300);
+    QVERIFY(!cal->canConfirm());
+    sendComp("LdrCalP", 65.0f, 300);
+    QCOMPARE(cal->progress(), 65.0);
+    sendComp("LdrCalP", 0.0f, 400);
+    sendComp("LdrCalP", 80.0f, 350);   // Delayed older progress before shake reset.
+    sendComp("LdrCalP", 105.0f, 450);  // Out-of-range progress ignored.
+    QCOMPARE(cal->progress(), 0.0);
+
+    sendComp("LdrCalS", 2, 500);
+    sendComp("LdrCalS", 11, 300);  // Delayed old state ignored.
+    QCOMPARE(cal->state(), 2);
+    sendComp("LdrCalS", 12, 600);
+    sendComp("LdrCalS", 2, 700);   // Retry pose 2 after insufficient yaw diff.
+    QVERIFY(cal->canConfirm());
+    sendComp("LdrCalS", 12, 800);
+    sendComp("LdrCalS", 3, 900);
+    sendComp("LdrCalS", 13, 1000);
+    sendComp("LdrCalS", 4, 1100);
+    sendComp("LdrPitch", 31.2f, 1100);
+    QVERIFY(qAbs(cal->pitch() - 31.2) < 1e-4);
+    sendComp("LdrCalS", 14, 1200);
+    sendComp("LdrCalS", 19, 1300);
+    QVERIFY(cal->busy());
+    QVERIFY(!cal->canConfirm());
+    QVERIFY(cal->canCancel());
+    sendComp("LdrCalP", 55.0f, 1400);
+    QCOMPARE(cal->progress(), 55.0);
+
+    // Transition to Success + 7 quality metrics.
+    sendComp("LdrCalS", 20, 1500);
+    QCOMPARE(cal->outcome(), 20);
+    QCOMPARE(cal->progress(), 100.0);
+    QVERIFY(!cal->resultsReady());
+    sendComp("LdrMedB", 11.52f, 1500);
+    sendComp("LdrMedA", 3.87f, 1500);
+    sendComp("LdrSideB", 34.42f, 1500);
+    sendComp("LdrSideA", 4.26f, 1500);
+    sendComp("LdrRotD", 0.77f, 1500);
+    sendComp("LdrTrnM", 26.0f, 1500);
+    QVERIFY(!cal->resultsReady());
+    sendComp("LdrGravD", 0.67f, 1500);
+    QVERIFY(cal->resultsReady());
+    QVERIFY(qAbs(cal->medAfter() - 3.87) < 0.01);
+    QVERIFY(qAbs(cal->sideAfter() - 4.26) < 0.01);
+
+    // Returning to Idle preserves last outcome & quality metrics until a new calibration starts.
+    sendComp("LdrCalS", 0, 2000);
+    QCOMPARE(cal->outcome(), 20);
+    QVERIFY(cal->resultsReady());
+
+    // Starting a new run clears old results; Failed outcome retains its metrics.
+    sendComp("LdrCalS", 1, 2500);
+    QVERIFY(!cal->resultsReady());
+    // Stale metric arriving during WaitPose1 must be ignored.
+    sendComp("LdrMedB", 99.0f, 2500);
+    sendComp("LdrMedA", 99.0f, 2500);
+    sendComp("LdrSideB", 99.0f, 2500);
+    sendComp("LdrSideA", 99.0f, 2500);
+    sendComp("LdrRotD", 1.0f, 2500);
+    sendComp("LdrTrnM", 1.0f, 2500);
+    sendComp("LdrGravD", 0.1f, 2500);
+    QVERIFY(!cal->resultsReady());
+
+    // Metrics arriving during Solving (UDP reorder before LdrCalS=21) stay hidden until Failed arrives.
+    sendComp("LdrCalS", 19, 2800);
+    sendComp("LdrMedB", 12.0f, 2900);
+    sendComp("LdrMedA", 14.5f, 2900);
+    sendComp("LdrSideB", 34.0f, 2900);
+    sendComp("LdrSideA", 26.0f, 2900);
+    sendComp("LdrRotD", 1.2f, 2900);
+    sendComp("LdrTrnM", 15.0f, 2900);
+    sendComp("LdrGravD", 0.3f, 2900);
+    QVERIFY(!cal->resultsReady());
+    sendComp("LdrCalS", 21, 3000);
+    QCOMPARE(cal->outcome(), 21);
+    QCOMPARE(cal->progress(), 0.0);
+    QVERIFY(cal->resultsReady());
+    QVERIFY(qAbs(cal->sideAfter() - 26.0) < 0.01);
+}
+
+void M22FactGroupTest::_lidarCalibrationGuards()
+{
+    QVERIFY(_vehicle && _mockLink);
+    M22FactGroup group(_vehicle);
+    group._recognized = true;
+    auto* cal = group.lidarCalibration();
+    cal->setSupported(true);
+
+    // Invalid state/mask values ignored.
+    receiveNamedValue(group, _vehicle, "LdrCalS", 1.5f, 1, MAV_COMP_ID_ONBOARD_COMPUTER);
+    receiveNamedValue(group, _vehicle, "LdrCalS", 9, 2, MAV_COMP_ID_ONBOARD_COMPUTER);
+    receiveNamedValue(group, _vehicle, "LdrCalS", qQNaN(), 3, MAV_COMP_ID_ONBOARD_COMPUTER);
+    receiveNamedValue(group, _vehicle, "LdrReady", 99, 4, MAV_COMP_ID_ONBOARD_COMPUTER);
+    QVERIFY(!cal->online());
+    QVERIFY(!cal->busy());
+
+    // WaitPose2 requires stillness for Confirm, and rejects mismatched pose arguments.
+    receiveNamedValue(group, _vehicle, "LdrReady", 0x27, 10, MAV_COMP_ID_ONBOARD_COMPUTER);  // Not still
+    receiveNamedValue(group, _vehicle, "LdrCalS", 2, 10, MAV_COMP_ID_ONBOARD_COMPUTER);
+    QVERIFY(!cal->canConfirm());
+    QVERIFY(cal->canCancel());
+
+    receiveNamedValue(group, _vehicle, "LdrReady", 0x2F, 20, MAV_COMP_ID_ONBOARD_COMPUTER);  // Still
+    QVERIFY(cal->canConfirm());
+    cal->confirm(1);  // Wrong pose ignored
+    QVERIFY(!cal->pending());
+
+    // ACK iron rule: wrong compid ignored; rejected ACK clears pending without advancing state.
+    cal->_pending = M22LidarCalibration::Confirm;
+    QVERIFY(!cal->canConfirm());
+    cal->_commandResult(_vehicle->id(), MAV_COMP_ID_AUTOPILOT1, MAV_CMD_USER_3, MAV_RESULT_ACCEPTED, 0);
+    QVERIFY(cal->pending());
+    cal->_commandResult(_vehicle->id(), MAV_COMP_ID_ONBOARD_COMPUTER, MAV_CMD_USER_3, MAV_RESULT_TEMPORARILY_REJECTED,
+                        Vehicle::MavCmdResultCommandResultOnly);
+    QCOMPARE(cal->state(), 2);
+    QVERIFY(!cal->pending());
+    QVERIFY(cal->canConfirm());
+
+    // Stale active guard disables Confirm while keeping Cancel available; stale Cancel timeout exits locally.
+    cal->_stateAt = -1;
+    QVERIFY(cal->stale());
+    QVERIFY(!cal->canConfirm());
+    QVERIFY(cal->canCancel());
+    // Stale LiDAR calibration must NOT permanently block force calibration.
+    group.forceCalibration()->setSupported(true);
+    receiveNamedValue(group, _vehicle, "ForceN", 0.0f, 20);
+    QVERIFY(group.forceCalibration()->canStart());
+    cal->_pending = M22LidarCalibration::Cancel;
+    cal->_commandResult(_vehicle->id(), MAV_COMP_ID_ONBOARD_COMPUTER, MAV_CMD_USER_3, 0,
+                        Vehicle::MavCmdResultFailureNoResponseToCommand);
+    QVERIFY(!cal->busy());
+    QCOMPARE(cal->state(), 0);
+
+    // Non-stale active LiDAR calibration blocks force calibration (mutual exclusion).
+    receiveNamedValue(group, _vehicle, "LdrReady", 0x2F, 25, MAV_COMP_ID_ONBOARD_COMPUTER);
+    receiveNamedValue(group, _vehicle, "LdrCalS", 2, 25, MAV_COMP_ID_ONBOARD_COMPUTER);
+    QVERIFY(!group.forceCalibration()->canStart());
+
+    // Accepted Cancel transitions cleanly back to Idle.
+    cal->_pending = M22LidarCalibration::Cancel;
+    cal->_commandResult(_vehicle->id(), MAV_COMP_ID_ONBOARD_COMPUTER, MAV_CMD_USER_3, MAV_RESULT_ACCEPTED,
+                        Vehicle::MavCmdResultCommandResultOnly);
+    QVERIFY(!cal->busy());
+    QCOMPARE(cal->state(), 0);
+
+    // Daemon restart recovery: smaller bootMs accepted once prior state is older than onlineTimeoutMs (3000 ms).
+    cal->_stateAt = group._clock.elapsed() - 3500;
+    cal->_readyAt = group._clock.elapsed() - 3500;
+    receiveNamedValue(group, _vehicle, "LdrReady", 0x2F, 5, MAV_COMP_ID_ONBOARD_COMPUTER);
+    receiveNamedValue(group, _vehicle, "LdrCalS", 1, 5, MAV_COMP_ID_ONBOARD_COMPUTER);
+    QCOMPARE(cal->state(), 1);
+    cal->_pending = M22LidarCalibration::Cancel;
+    cal->_commandResult(_vehicle->id(), MAV_COMP_ID_ONBOARD_COMPUTER, MAV_CMD_USER_3, MAV_RESULT_ACCEPTED,
+                        Vehicle::MavCmdResultCommandResultOnly);
+    QCOMPARE(cal->state(), 0);
+
+    // STATUSTEXT filter: only compid=191 with "M22 LidarCal:" prefix is recorded, capped at 40 entries.
+    emit _vehicle->textMessageReceived(_vehicle->id(), MAV_COMP_ID_AUTOPILOT1, MAV_SEVERITY_INFO,
+                                       QStringLiteral("M22 LidarCal: wrong comp"), {});
+    emit _vehicle->textMessageReceived(_vehicle->id(), MAV_COMP_ID_ONBOARD_COMPUTER, MAV_SEVERITY_INFO,
+                                       QStringLiteral("Unrelated message"), {});
+    const int baseCount = cal->messages().size();
+    for (int i = 0; i < 45; ++i) {
+        emit _vehicle->textMessageReceived(_vehicle->id(), MAV_COMP_ID_ONBOARD_COMPUTER, MAV_SEVERITY_INFO,
+                                           QStringLiteral("M22 LidarCal: msg %1").arg(i), {});
+    }
+    QCOMPARE(cal->messages().size(), 40);
+    QCOMPARE(cal->messages().last(), QStringLiteral("M22 LidarCal: msg 44"));
+    QVERIFY(baseCount >= 0);
+
+    // Armed vehicle hard-locks Start.
+    mavlink_message_t msg{};
+    mavlink_msg_heartbeat_pack_chan(_vehicle->id(), _vehicle->defaultComponentId(), _mockLink->mavlinkChannel(), &msg,
+                                    _vehicle->vehicleType(), MAV_AUTOPILOT_ARDUPILOTMEGA, MAV_MODE_FLAG_SAFETY_ARMED, 0,
+                                    MAV_STATE_ACTIVE);
+    _mockLink->respondWithMavlinkMessage(msg);
+    QTRY_VERIFY_WITH_TIMEOUT(_vehicle->armed(), TestTimeout::longMs());
+    QVERIFY(!cal->canStart());
+    cal->start();
+    QVERIFY(!cal->pending());
+
+    group._parametersReady(false);
+    QVERIFY(!cal->supported());
+    QVERIFY(cal->messages().isEmpty());
+}
+
 UT_REGISTER_TEST(M22FactGroupTest, TestLabel::Integration, TestLabel::Vehicle)

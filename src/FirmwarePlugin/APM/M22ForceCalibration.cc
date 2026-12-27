@@ -93,6 +93,9 @@ QString M22ForceCalibration::_blockReason() const
     if (_group._forceAt < 0 || _group._clock.elapsed() - _group._forceAt >= 500) {
         return tr("力传感器离线或数据过期，请检查连接");
     }
+    if (_group.lidarCalibration()->busy() && !_group.lidarCalibration()->stale()) {
+        return tr("请先完成或取消双雷达外参校准");
+    }
     if (_group._waitingAck || _group._tracking ||
         _vehicle->isMavCommandPending(_vehicle->defaultComponentId(), MAV_CMD_USER_1)) {
         return tr("请等待变姿指令结束");
