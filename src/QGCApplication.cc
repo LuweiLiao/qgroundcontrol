@@ -38,6 +38,7 @@
 #include "QGCLoggingCategoryManager.h"
 #include "QGCNetworkHelper.h"
 #include "SettingsManager.h"
+#include "M22StatusTextZh.h"
 #include "Vehicle.h"
 #include "VideoManager.h"
 #include "qgc_version.h"
@@ -409,8 +410,7 @@ QObject* QGCApplication::_rootQmlObject()
 void QGCApplication::showCriticalVehicleMessage(const QString& message)
 {
     // PreArm messages are handled by Vehicle and shown in Map
-    if (message.startsWith(QStringLiteral("PreArm")) ||
-        message.startsWith(QStringLiteral("preflight"), Qt::CaseInsensitive)) {
+    if (M22StatusTextZh::isPreArmMessage(message)) {
         return;
     }
 

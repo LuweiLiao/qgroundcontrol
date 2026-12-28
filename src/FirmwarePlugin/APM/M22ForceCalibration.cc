@@ -4,6 +4,7 @@
 
 #include "LinkInterface.h"
 #include "M22FactGroup.h"
+#include "M22StatusTextZh.h"
 #include "MAVLinkLib.h"
 #include "MultiVehicleManager.h"
 #include "ParameterManager.h"
@@ -24,7 +25,7 @@ M22ForceCalibration::M22ForceCalibration(M22FactGroup& group) : QObject(&group),
             [this](int id, int component, int, const QString& text, const QString&) {
                 if (_supported && id == _vehicle->id() && component == _vehicle->defaultComponentId() &&
                     text.startsWith(QStringLiteral("M22 ForceCal:"))) {
-                    _append(text);
+                    _append(M22StatusTextZh::translate(text));
                 }
             });
 }

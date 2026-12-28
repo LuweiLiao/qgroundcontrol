@@ -23,6 +23,8 @@ target_sources(${CMAKE_PROJECT_NAME}
         M22LidarCalibration.h
         M22NavStatus.cc
         M22NavStatus.h
+        M22StatusTextZh.cc
+        M22StatusTextZh.h
         ArduPlaneFirmwarePlugin.cc
         ArduPlaneFirmwarePlugin.h
         ArduRoverFirmwarePlugin.cc

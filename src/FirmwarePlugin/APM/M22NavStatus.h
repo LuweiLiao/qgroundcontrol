@@ -87,6 +87,7 @@ class M22NavStatus final : public QObject
     Q_PROPERTY(bool fcuCalInterlock READ fcuCalInterlock NOTIFY changed)
     Q_PROPERTY(QString src1ConfigText READ src1ConfigText NOTIFY changed)
     Q_PROPERTY(QString src2ConfigText READ src2ConfigText NOTIFY changed)
+    Q_PROPERTY(QString src3ConfigText READ src3ConfigText NOTIFY changed)
 
     Q_PROPERTY(QStringList recentEvents READ recentEvents NOTIFY eventsChanged)
 
@@ -193,6 +194,7 @@ public:
     bool fcuCalInterlock() const { return ekfSrcFresh() && ((_ekfMask & (1U << 23)) != 0); }
     QString src1ConfigText() const;
     QString src2ConfigText() const;
+    QString src3ConfigText() const;
 
     QStringList recentEvents() const { return _events; }
 

@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "M22FactGroup.h"
+#include "M22StatusTextZh.h"
 #include "ParameterManager.h"
 #include "StatusTextHandler.h"
 #include "Vehicle.h"
@@ -18,11 +19,29 @@ M22NavStatus::M22NavStatus(M22FactGroup& group) : QObject(&group), _group(group)
 {
     connect(_vehicle, &Vehicle::textMessageReceived, this,
             [this](int id, int component, int, const QString& text, const QString&) {
-                if (id == _vehicle->id() && component == companionCompId &&
+                if (id != _vehicle->id()) {
+                    return;
+                }
+                const bool isCompanionEvent =
+                    (component == companionCompId) &&
                     (text.startsWith(QStringLiteral("M22 RK:")) ||
                      text.startsWith(QStringLiteral("M22 LIO:")) ||
-                     text.startsWith(QStringLiteral("M22 LidarCal:")))) {
-                    _appendEvent(text);
+                     text.startsWith(QStringLiteral("M22 LidarCal:")) ||
+                     text.startsWith(QStringLiteral("M22 Map:")));
+                const bool isFcuEvent =
+                    (component == MAV_COMP_ID_AUTOPILOT1) &&
+                    (text.startsWith(QStringLiteral("M22 EKF:")) ||
+                     text.startsWith(QStringLiteral("M22:")) ||
+                     text.startsWith(QStringLiteral("M22 Contact:")) ||
+                     text.startsWith(QStringLiteral("M22 CG:")) ||
+                     text.startsWith(QStringLiteral("M22 ForceCal:")) ||
+                     text.startsWith(QStringLiteral("EKF Failsafe")) ||
+                     text.startsWith(QStringLiteral("EKF variance:")) ||
+                     text.startsWith(QStringLiteral("Tilt servo ")) ||
+                     text.startsWith(QStringLiteral("Force sensor:")) ||
+                     text.startsWith(QStringLiteral("Using EKF Source Set")));
+                if (isCompanionEvent || isFcuEvent) {
+                    _appendEvent(M22StatusTextZh::translate(text));
                 }
             });
 }
@@ -110,20 +129,20 @@ QString M22NavStatus::modeText() const
 QString M22NavStatus::shortModeLabel() const
 {
     if (linkLost() || !rkOnline()) {
-        return QStringLiteral("OFF");
+        return tr("离线");
     }
     if (!statusFresh()) {
-        return QStringLiteral("WAIT");
+        return tr("等待");
     }
     switch (mode()) {
-        case ModeBoot: return QStringLiteral("BOOT");
-        case ModeWait: return QStringLiteral("WAIT");
-        case ModeInit: return QStringLiteral("INIT");
-        case ModeLio:  return degraded() ? QStringLiteral("DEG") : QStringLiteral("LIO");
-        case ModeCal:  return QStringLiteral("CAL");
-        case ModeSwitch: return QStringLiteral("SW");
-        case ModeFault: return QStringLiteral("ERR");
-        case ModeMaint: return QStringLiteral("MNT");
+        case ModeBoot: return tr("启动");
+        case ModeWait: return tr("等待");
+        case ModeInit: return tr("初始");
+        case ModeLio:  return degraded() ? tr("降级") : tr("正常");
+        case ModeCal:  return tr("校准");
+        case ModeSwitch: return tr("切换");
+        case ModeFault: return tr("故障");
+        case ModeMaint: return tr("维护");
         default: return QStringLiteral("?");
     }
 }
@@ -171,6 +190,7 @@ QString M22NavStatus::lioFaultText() const
         case 10: return tr("机载定位进程异常");
         case 11: return tr("新外参初始化失败已回退");
         case 12: return tr("PTP 时间跳变异常");
+        case 13: return tr("定位跳变锁死（已停发）");
         default: return tr("未知故障 (%1)").arg(lioFaultCode());
     }
 }
@@ -212,7 +232,31 @@ QString M22NavStatus::ekfVelZText() const
 
 QString M22NavStatus::ekfYawText() const
 {
-    return ekfSrcFresh() ? decodeAxisSrc(_ekfMask >> 10, false, true) : tr("未知");
+    if (!ekfSrcFresh()) {
+        return tr("未知");
+    }
+    const uint32_t code = (_ekfMask >> 10) & 0x3U;
+    if (code != 0U) {
+        return decodeAxisSrc(code, false, true);
+    }
+    auto* pm = _vehicle->parameterManager();
+    if (pm->parametersReady()) {
+        const bool compassDisabled =
+            (pm->parameterExists(-1, QStringLiteral("COMPASS_ENABLE")) &&
+             pm->getParameter(-1, QStringLiteral("COMPASS_ENABLE"))->rawValue().toInt() == 0) ||
+            (pm->parameterExists(-1, QStringLiteral("COMPASS_USE")) &&
+             pm->getParameter(-1, QStringLiteral("COMPASS_USE"))->rawValue().toInt() == 0);
+        const int setNum = ekfActiveSet();
+        const auto yawKey = QStringLiteral("EK3_SRC%1_YAW").arg(setNum);
+        const bool srcYawNone = (setNum >= 1 && setNum <= 3) &&
+                                pm->parameterExists(-1, yawKey) &&
+                                pm->getParameter(-1, yawKey)->rawValue().toInt() == 0;
+        if (compassDisabled || srcYawNone) {
+            return tr("纯陀螺 (无罗盘)");
+        }
+        return tr("磁罗盘");
+    }
+    return tr("纯陀螺/罗盘");
 }
 
 QString M22NavStatus::_configSummaryForSet(int setNum) const
@@ -221,17 +265,26 @@ QString M22NavStatus::_configSummaryForSet(int setNum) const
     if (!pm->parametersReady()) {
         return tr("读取中");
     }
-    const auto key = QStringLiteral("EK3_SRC%1_POSXY").arg(setNum);
-    if (!pm->parameterExists(-1, key)) {
+    const auto xyKey = QStringLiteral("EK3_SRC%1_POSXY").arg(setNum);
+    if (!pm->parameterExists(-1, xyKey)) {
         return tr("—");
     }
-    const int v = pm->getParameter(-1, key)->rawValue().toInt();
-    switch (v) {
-        case 0: return tr("未启用");
+    const int xy = pm->getParameter(-1, xyKey)->rawValue().toInt();
+    switch (xy) {
         case 3: return tr("GPS");
         case 6: return tr("动捕 (6)");
         case 9: return tr("LIO2 (9)");
-        default: return QString::number(v);
+        case 0: {
+            const auto zKey = QStringLiteral("EK3_SRC%1_POSZ").arg(setNum);
+            const auto yKey = QStringLiteral("EK3_SRC%1_YAW").arg(setNum);
+            const int z = pm->parameterExists(-1, zKey) ? pm->getParameter(-1, zKey)->rawValue().toInt() : 0;
+            const int y = pm->parameterExists(-1, yKey) ? pm->getParameter(-1, yKey)->rawValue().toInt() : 0;
+            if (z == 1) {
+                return (y == 0) ? tr("气压+纯陀螺") : tr("气压计");
+            }
+            return tr("未启用");
+        }
+        default: return QString::number(xy);
     }
 }
 
@@ -243,6 +296,11 @@ QString M22NavStatus::src1ConfigText() const
 QString M22NavStatus::src2ConfigText() const
 {
     return _configSummaryForSet(2);
+}
+
+QString M22NavStatus::src3ConfigText() const
+{
+    return _configSummaryForSet(3);
 }
 
 void M22NavStatus::handleCompanionHeartbeat(qint64 now)
@@ -352,7 +410,7 @@ void M22NavStatus::_maybeEmitLateJoinSummary()
     const QString ptp = ptpLocked() ? tr("PTP已锁") : tr("PTP未锁");
     const QString cal = calVersion() > 0 ? tr("外参 V%1").arg(calVersion())
                                          : (calFileValid() ? tr("已标定") : tr("未标定"));
-    const QString summary = QStringLiteral("M22 RK: %1 | %2 | %3 | %4").arg(modeText(), lr, ptp, cal);
+    const QString summary = QStringLiteral("M22 机载：%1 | %2 | %3 | %4").arg(modeText(), lr, ptp, cal);
     const MAV_SEVERITY sev = (severityLevel() == SevFault) ? MAV_SEVERITY_ERROR
                              : (severityLevel() == SevDegraded ? MAV_SEVERITY_WARNING : MAV_SEVERITY_INFO);
     handler->handleHTMLEscapedTextMessage(static_cast<MAV_COMPONENT>(companionCompId), sev, summary, {});

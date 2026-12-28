@@ -4,6 +4,7 @@
 
 #include "LinkInterface.h"
 #include "M22FactGroup.h"
+#include "M22StatusTextZh.h"
 #include "MultiVehicleManager.h"
 #include "ParameterManager.h"
 #include "Vehicle.h"
@@ -23,7 +24,7 @@ M22LidarCalibration::M22LidarCalibration(M22FactGroup& group) : QObject(&group),
             [this](int id, int component, int, const QString& text, const QString&) {
                 if (_supported && id == _vehicle->id() && component == companionCompId &&
                     text.startsWith(QStringLiteral("M22 LidarCal:"))) {
-                    _append(text);
+                    _append(M22StatusTextZh::translate(text));
                 }
             });
 }

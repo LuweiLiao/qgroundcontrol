@@ -24,4 +24,5 @@ private slots:
     void _navStatusTelemetryAndSummary();
     void _lidarCalibrationHardening();
     void _lio2ParameterLabels();
+    void _statusTextLocalizationAndNavEvents();
 };

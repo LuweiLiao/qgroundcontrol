@@ -4,6 +4,7 @@
 
 #include "FirmwarePlugin.h"
 #include "M22FactGroup.h"
+#include "M22StatusTextZh.h"
 #include "MAVLinkLib.h"
 #include "ParameterManager.h"
 #include "StatusTextHandler.h"
@@ -653,7 +654,7 @@ void M22FactGroupTest::_navStatusTelemetryAndSummary()
     group._parametersReady(true);
     QVERIFY(nav->supported());
     QCOMPARE(handler->messages().size(), beforeMsgs + 1);
-    QVERIFY(handler->messages().last()->getText().startsWith(QStringLiteral("M22 RK:")));
+    QVERIFY(handler->messages().last()->getText().startsWith(QStringLiteral("M22 机载：")));
 
     // Decode FCU M22EkfSrc (SRC2, all 5 axes LIO2=2, fused bits 12..16, origin bit 17, core 1, cal interlock bit 23).
     const quint32 ekfMask =
@@ -733,6 +734,114 @@ void M22FactGroupTest::_lio2ParameterLabels()
     QVERIFY(yaw->enumValues().contains(8));
     QVERIFY(yaw->enumValues().contains(9));
     QCOMPARE(yaw->enumStrings().at(yaw->enumValues().indexOf(8)), QStringLiteral("GSF"));
+}
+
+
+void M22FactGroupTest::_statusTextLocalizationAndNavEvents()
+{
+    // 1. Direct M22StatusTextZh translation coverage across failover, tilt, RK/LIO2, cal, contact, CG, PreArm, APM core
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("M22 EKF: LIO2 lost >1.5s -> SRC3 Baro + AltHold")),
+             QStringLiteral("M22 导航：双雷达定位丢失超 1.5 秒，已切气压计+纯陀螺并转定高模式"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("M22 EKF: switched to SRC3 Baro+Gyro")),
+             QStringLiteral("M22 导航：融合源已切换至 SRC3（气压计高度 + 纯陀螺航向）"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("M22 EKF: LIO2 stream lost -> SRC2 MoCap")),
+             QStringLiteral("M22 导航：双雷达定位数据断流，已无缝切换至 SRC2 动捕"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("M22 EKF: LIO2 healthy on ground -> SRC1 LIO2")),
+             QStringLiteral("M22 导航：地面双雷达定位已恢复，自动切回 SRC1 (LIO2)"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("M22: levelling to zero (EKF failsafe)")),
+             QStringLiteral("M22 变姿：定位保护触发，机身姿态正在自动回零"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("EKF Failsafe: changed to Altitude Hold Mode")),
+             QStringLiteral("EKF 定位保护：已自动切换至定高模式 (AltHold)"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("EKF Failsafe Cleared")),
+             QStringLiteral("EKF 定位保护已解除"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("EKF variance: position lost")),
+             QStringLiteral("EKF 位置估计丢失！"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("PreArm: Need Position Estimate")),
+             QStringLiteral("起飞前检查：缺少有效位置估计（请等待 LIO2 定位就绪）"));
+    QVERIFY(M22StatusTextZh::isPreArmMessage(QStringLiteral("起飞前检查：缺少有效位置估计")));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("PreArm: LiDAR calibration active")),
+             QStringLiteral("起飞前检查：双雷达正在标定，禁止解锁"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("Arm: Accels inconsistent")),
+             QStringLiteral("解锁检查：多加速度计读数不一致"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("Mode change to TiltContact failed: M22: TiltContact needs online force sensor")),
+             QStringLiteral("切换至倾转接触 (TiltContact)失败：M22 提示：倾转接触 (TiltContact) 需要力传感器在线"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("M22 LIO: Ready 50Hz, dual lidar, PTP OK")),
+             QStringLiteral("激光定位：已就绪（50 Hz 双雷达 + PTP 同步正常）"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("M22 LIO: Persistent jump detected, TX stopped")),
+             QStringLiteral("激光定位：检测到持续位姿跳变，已立即停止发送"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("M22 Map: Saved 44.8k pts (25mm)")),
+             QStringLiteral("M22 建图：已保存点云地图 44.8k 点（体素 25 mm）"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("M22 Contact: engaged (5.2N)")),
+             QStringLiteral("M22 接触：已建立稳定接触（当前力 5.2 N）"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("M22 Contact: overload 12.5N! Center stick")),
+             QStringLiteral("M22 接触：接触力过载（12.5 N）！请立即将摇杆回中"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("M22 CG: X=+31.1mm Y=+1.3mm (spr 0.7mm)")),
+             QStringLiteral("M22 重心估计：X=+31.1 mm，Y=+1.3 mm（离散度 0.7 mm）"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("M22 ForceCal: OK ofs=-0.12 m=0.145 bz=0.012")),
+             QStringLiteral("力传感器校准：成功（零偏=-0.12 N，质量=0.145 kg，横向补偿=0.012）"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("M22 LidarCal: OK v4 10.7->4.2 side 34.2->5.3mm")),
+             QStringLiteral("双雷达校准：通过！新外参 V4（总体残差 10.7→4.2 mm，侧墙 34.2→5.3 mm）"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("RC12: TriTilt Return To Zero HIGH")),
+             QStringLiteral("通道 RC12：M22 一键回零 切至高位"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("Radio Failsafe - Land")),
+             QStringLiteral("遥控器失控保护触发：正在降落"));
+    // Already-Chinese and unknown strings pass through unchanged
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("M22 机载：原样保留")),
+             QStringLiteral("M22 机载：原样保留"));
+    QCOMPARE(M22StatusTextZh::translate(QStringLiteral("Custom sensor XYZ 123")),
+             QStringLiteral("Custom sensor XYZ 123"));
+
+    // 2. End-to-end Vehicle STATUSTEXT: raw English preserved on signal, Chinese in StatusTextHandler / PreArm / M22NavStatus
+    QVERIFY(_vehicle);
+    M22FactGroup group(_vehicle);
+    auto* nav = group.navStatus();
+    auto* handler = _vehicle->findChild<StatusTextHandler*>();
+    QVERIFY(handler);
+
+    QString lastRawSignal;
+    auto conn = connect(_vehicle, &Vehicle::textMessageReceived, this,
+                        [&](int, int, int, const QString& text, const QString&) { lastRawSignal = text; });
+    auto disconnectGuard = qScopeGuard([&]() { disconnect(conn); });
+
+    const auto injectStatusText = [&](uint8_t compId, uint8_t sev, const char* txt) {
+        mavlink_message_t msg{};
+        mavlink_msg_statustext_pack(_vehicle->id(), compId, &msg, sev, txt, 0, 0);
+        handler->mavlinkMessageReceived(msg);
+    };
+
+    injectStatusText(MAV_COMP_ID_AUTOPILOT1, MAV_SEVERITY_CRITICAL, "M22 EKF: LIO2 lost >1.5s -> SRC3 Baro + AltHold");
+    QCOMPARE(lastRawSignal, QStringLiteral("M22 EKF: LIO2 lost >1.5s -> SRC3 Baro + AltHold"));
+    QCOMPARE(handler->messages().last()->getText(),
+             QStringLiteral("M22 导航：双雷达定位丢失超 1.5 秒，已切气压计+纯陀螺并转定高模式"));
+    QCOMPARE(nav->recentEvents().last(),
+             QStringLiteral("M22 导航：双雷达定位丢失超 1.5 秒，已切气压计+纯陀螺并转定高模式"));
+
+    injectStatusText(MAV_COMP_ID_AUTOPILOT1, MAV_SEVERITY_WARNING, "M22: levelling to zero (EKF failsafe)");
+    QCOMPARE(nav->recentEvents().last(), QStringLiteral("M22 变姿：定位保护触发，机身姿态正在自动回零"));
+
+    injectStatusText(MAV_COMP_ID_ONBOARD_COMPUTER, MAV_SEVERITY_INFO, "M22 Map: Saved 44.8k pts (25mm)");
+    QCOMPARE(nav->recentEvents().last(), QStringLiteral("M22 建图：已保存点云地图 44.8k 点（体素 25 mm）"));
+
+    injectStatusText(MAV_COMP_ID_AUTOPILOT1, MAV_SEVERITY_CRITICAL, "PreArm: Need Position Estimate");
+    QCOMPARE(lastRawSignal, QStringLiteral("PreArm: Need Position Estimate"));
+    QCOMPARE(_vehicle->prearmError(), QStringLiteral("起飞前检查：缺少有效位置估计（请等待 LIO2 定位就绪）"));
+
+    // 3. M22NavStatus SRC3 (Baro+Gyro), compass-off yaw text, and LIO fault code 13
+    auto* pm = _vehicle->parameterManager();
+    receiveFloatParameter(group, _vehicle, "COMPASS_ENABLE", 0);
+    receiveFloatParameter(group, _vehicle, "EK3_SRC3_POSXY", 0);
+    receiveFloatParameter(group, _vehicle, "EK3_SRC3_POSZ", 1);
+    receiveFloatParameter(group, _vehicle, "EK3_SRC3_YAW", 0);
+    // SRC3 (set=3), all axis codes=0 (Baro for PosZ, None/Gyro for Yaw)
+    const quint32 src3Mask = 3U | (1U << 14) | (1U << 17);
+    receiveNamedValue(group, _vehicle, "M22EkfSrc", static_cast<float>(src3Mask), 2000, MAV_COMP_ID_AUTOPILOT1);
+    QCOMPARE(nav->ekfActiveSet(), 3);
+    QCOMPARE(nav->ekfPosZText(), QStringLiteral("气压计"));
+    QCOMPARE(nav->ekfYawText(), QStringLiteral("纯陀螺 (无罗盘)"));
+    QCOMPARE(nav->src3ConfigText(), QStringLiteral("气压+纯陀螺"));
+
+    receiveNamedValue(group, _vehicle, "LioFault", 13.0f, 2000, MAV_COMP_ID_ONBOARD_COMPUTER);
+    QCOMPARE(nav->lioFaultText(), QStringLiteral("定位跳变锁死（已停发）"));
 }
 
 UT_REGISTER_TEST(M22FactGroupTest, TestLabel::Integration, TestLabel::Vehicle)

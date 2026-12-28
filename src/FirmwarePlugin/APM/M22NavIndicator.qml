@@ -19,7 +19,7 @@ Item {
     readonly property var hostWindow: root.Window.window
     readonly property bool expanded: !!hostWindow && hostWindow.width >= ScreenTools.defaultFontPixelWidth * 110
     readonly property int sev: nav ? nav.severityLevel : 0
-    readonly property string modeShort: nav ? nav.shortModeLabel : "OFF"
+    readonly property string modeShort: nav ? nav.shortModeLabel : qsTr("离线")
     readonly property bool fresh: !!nav && nav.statusFresh
     readonly property real h: ScreenTools.defaultFontPixelHeight
 
@@ -77,8 +77,8 @@ Item {
             visible: !root.expanded
             anchors.centerIn: parent
             spacing: 0
-            TextMetrics { id: topSample; font: topRowLbl.font; text: "RK INIT" }
-            TextMetrics { id: botSample; font: botRowLbl.font; text: "L× R× P×" }
+            TextMetrics { id: topSample; font: topRowLbl.font; text: "机载 校准" }
+            TextMetrics { id: botSample; font: botRowLbl.font; text: "左× 右× 授×" }
             width: Math.ceil(Math.max(topSample.advanceWidth, botSample.advanceWidth))
 
             QGCLabel {
@@ -87,7 +87,7 @@ Item {
                 font.pointSize: ScreenTools.smallFontPointSize
                 font.bold: true
                 color: root.severityColor(root.sev)
-                text: "RK " + root.modeShort
+                text: qsTr("机载 ") + root.modeShort
             }
             QGCLabel {
                 id: botRowLbl
@@ -95,9 +95,9 @@ Item {
                 font.pointSize: ScreenTools.smallFontPointSize
                 text: {
                     if (!root.fresh) return "—  —  —"
-                    const l = root.nav.leftOnline ? "L" : "L×"
-                    const r = root.nav.rightOnline ? "R" : "R×"
-                    const p = root.nav.ptpLocked ? "P" : "P×"
+                    const l = root.nav.leftOnline ? qsTr("左") : qsTr("左×")
+                    const r = root.nav.rightOnline ? qsTr("右") : qsTr("右×")
+                    const p = root.nav.ptpLocked ? qsTr("授") : qsTr("授×")
                     return l + " " + r + " " + p
                 }
                 color: (!root.fresh) ? root.colOff
@@ -137,9 +137,9 @@ Item {
 
             Repeater {
                 model: [
-                    { label: "L",   ok: !!root.nav && root.nav.leftOnline,  warn: !!root.nav && root.nav.leftImuOk },
-                    { label: "R",   ok: !!root.nav && root.nav.rightOnline, warn: !!root.nav && root.nav.rightImuOk },
-                    { label: "PTP", ok: !!root.nav && root.nav.ptpLocked,   warn: !!root.nav && root.nav.ptpDaemonRunning }
+                    { label: qsTr("左"),  ok: !!root.nav && root.nav.leftOnline,  warn: !!root.nav && root.nav.leftImuOk },
+                    { label: qsTr("右"),  ok: !!root.nav && root.nav.rightOnline, warn: !!root.nav && root.nav.rightImuOk },
+                    { label: "PTP",       ok: !!root.nav && root.nav.ptpLocked,   warn: !!root.nav && root.nav.ptpDaemonRunning }
                 ]
                 delegate: Column {
                     id: dotCol
@@ -357,7 +357,7 @@ Item {
                     LabelledLabel {
                         label: qsTr("主核心 / 活动源组")
                         labelText: !drawer.n || !drawer.n.ekfSrcFresh ? qsTr("未知（等待飞控回报）")
-                                   : qsTr("Core %1 · SRC%2%3").arg(drawer.n.ekfPrimaryCore).arg(drawer.n.ekfActiveSet)
+                                   : qsTr("核心 %1 · 源组 SRC%2%3").arg(drawer.n.ekfPrimaryCore).arg(drawer.n.ekfActiveSet)
                                      .arg(drawer.n.ekfCoreMismatch ? qsTr(" [多核不一致]") : "")
                     }
                     LabelledLabel {
@@ -380,7 +380,7 @@ Item {
                     }
                     LabelledLabel {
                         label: qsTr("参数配置对照")
-                        labelText: drawer.n ? qsTr("SRC1: %1 · SRC2: %2").arg(drawer.n.src1ConfigText).arg(drawer.n.src2ConfigText) : "—"
+                        labelText: drawer.n ? qsTr("SRC1: %1 · SRC2: %2 · SRC3: %3").arg(drawer.n.src1ConfigText).arg(drawer.n.src2ConfigText).arg(drawer.n.src3ConfigText) : "—"
                     }
                 }
 
@@ -405,7 +405,7 @@ Item {
                             font.pointSize: ScreenTools.smallFontPointSize
                             text: drawer.n && drawer.n.recentEvents.length
                                   ? drawer.n.recentEvents.slice().reverse().join("\n")
-                                  : qsTr("暂无 RK3588S / FAST-LIO2 事件")
+                                  : qsTr("暂无导航与飞控事件")
                         }
                     }
                 }
