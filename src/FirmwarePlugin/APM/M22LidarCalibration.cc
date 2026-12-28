@@ -12,7 +12,7 @@
 namespace {
 constexpr qint64 staleTimeoutMs = 2500;
 constexpr qint64 onlineTimeoutMs = 3000;
-constexpr qint64 pendingTimeoutMs = 3500;
+constexpr qint64 pendingTimeoutMs = 6000;
 }  // namespace
 
 M22LidarCalibration::M22LidarCalibration(M22FactGroup& group) : QObject(&group), _group(group), _vehicle(group._vehicle)
@@ -36,7 +36,7 @@ void M22LidarCalibration::setSupported(bool enabled)
     _supported = enabled;
     _state = _outcome = Idle;
     _pending = None;
-    _sentAt = _telemetryAt = _stateAt = _progressAt = _readyAt = _attitudeAt = _syncAt = -1;
+    _sentAt = _telemetryAt = _stateAt = _progressAt = _readyAt = _pitchAt = _rollAt = _syncAt = -1;
     _readyMask = 0;
     _progress = 0;
     _pitch = _roll = _syncUs = qQNaN();
@@ -65,29 +65,48 @@ bool M22LidarCalibration::_connected() const
 
 bool M22LidarCalibration::online() const
 {
-    return _connected() && _telemetryAt >= 0 && _group._clock.elapsed() - _telemetryAt < onlineTimeoutMs;
+    return _connected() && ((_telemetryAt >= 0 && _group._clock.elapsed() - _telemetryAt < onlineTimeoutMs) ||
+                            _group.navStatus()->rkOnline());
+}
+
+int M22LidarCalibration::readyMask() const
+{
+    // P0-12: LdrReady uses its OWN freshness timer so stale LiDAR readiness can never stay green via LdrCalS!
+    if (!_connected()) {
+        return 0;
+    }
+    if (_readyAt >= 0 && _group._clock.elapsed() - _readyAt < onlineTimeoutMs) {
+        return _readyMask;
+    }
+    return 0;
+}
+
+bool M22LidarCalibration::interlockActive() const
+{
+    // P0-13: Keep tilt/parameter write interlocks held even if telemetry briefly drops during active calibration!
+    return busy() || _group.navStatus()->fcuCalInterlock();
 }
 
 bool M22LidarCalibration::stale() const
 {
-    return (_waiting() || _sampling() || _solving()) &&
+    return (_switching() || _waiting() || _sampling() || _solving()) &&
            (_stateAt < 0 || _group._clock.elapsed() - _stateAt >= staleTimeoutMs ||
             _vehicle->vehicleLinkManager()->communicationLost());
 }
 
 double M22LidarCalibration::pitch() const
 {
-    return online() && _attitudeAt >= 0 && _group._clock.elapsed() - _attitudeAt < onlineTimeoutMs ? _pitch : qQNaN();
+    return _connected() && _pitchAt >= 0 && _group._clock.elapsed() - _pitchAt < onlineTimeoutMs ? _pitch : qQNaN();
 }
 
 double M22LidarCalibration::roll() const
 {
-    return online() && _attitudeAt >= 0 && _group._clock.elapsed() - _attitudeAt < onlineTimeoutMs ? _roll : qQNaN();
+    return _connected() && _rollAt >= 0 && _group._clock.elapsed() - _rollAt < onlineTimeoutMs ? _roll : qQNaN();
 }
 
 double M22LidarCalibration::syncUs() const
 {
-    return online() && ptpLocked() && _syncAt >= 0 && _group._clock.elapsed() - _syncAt < onlineTimeoutMs &&
+    return _connected() && ptpLocked() && _syncAt >= 0 && _group._clock.elapsed() - _syncAt < onlineTimeoutMs &&
                    _syncUs >= 0
                ? _syncUs
                : qQNaN();
@@ -125,6 +144,9 @@ QString M22LidarCalibration::_blockReason(bool requireStill) const
     if (stale()) {
         return tr("校准状态中断，请等待恢复或取消校准");
     }
+    if (!fcuSeen()) {
+        return tr("RK3588S 未检测到飞控心跳，请检查机载网线连接");
+    }
     if (!leftOnline() || !rightOnline()) {
         return tr("双 MID-360 未全部在线，请检查雷达供电与交换机");
     }
@@ -159,7 +181,7 @@ bool M22LidarCalibration::canConfirm() const
 bool M22LidarCalibration::canCancel() const
 {
     // Cancellation needs only the aircraft link so users can exit even if a LiDAR drops or telemetry is stale.
-    return (_waiting() || _sampling() || _solving()) && _connected() && !pending() &&
+    return (_switching() || _waiting() || _sampling() || _solving()) && _connected() && !pending() &&
            !_vehicle->isMavCommandPending(companionCompId, MAV_CMD_USER_3);
 }
 
@@ -265,13 +287,13 @@ void M22LidarCalibration::handleTelemetry(const QByteArray& key, float value, qu
 
     if (key == "LdrPitch") {
         _pitch = value;
-        _attitudeAt = now;
+        _pitchAt = now;
         emit changed();
         return;
     }
     if (key == "LdrRoll") {
         _roll = value;
-        _attitudeAt = now;
+        _rollAt = now;
         emit changed();
         return;
     }
@@ -328,7 +350,7 @@ void M22LidarCalibration::handleTelemetry(const QByteArray& key, float value, qu
         return;
     }
     const int code = static_cast<int>(value);
-    if (code != Idle && (code < WaitPose1 || code > WaitPose4) && (code < SamplePose1 || code > SamplePose4) &&
+    if (code != Idle && (code < WaitPose1 || code > Restoring) && (code < SamplePose1 || code > SamplePose4) &&
         code != Solving && code != Success && code != Failed) {
         return;
     }
@@ -350,6 +372,12 @@ void M22LidarCalibration::handleTelemetry(const QByteArray& key, float value, qu
         if (_waiting()) {
             _progress = 0;
         }
+    } else if (_state == Switching) {
+        _outcome = Idle;
+        _clearResults();
+        _progress = 0;
+    } else if (_state == Restoring) {
+        // Preserve Success/Failed outcome & quality metrics while LIO2 restarts and confirms active version!
     } else if (_state == Success || _state == Failed) {
         _outcome = _state;
         _progress = (_state == Success) ? 100 : 0;

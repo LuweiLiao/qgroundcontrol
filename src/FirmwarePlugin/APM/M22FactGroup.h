@@ -5,6 +5,7 @@
 #include "FactGroup.h"
 #include "M22ForceCalibration.h"
 #include "M22LidarCalibration.h"
+#include "M22NavStatus.h"
 
 class M22FactGroup final : public FactGroup
 {
@@ -12,6 +13,7 @@ class M22FactGroup final : public FactGroup
     friend class M22FactGroupTest;
     friend class M22ForceCalibration;
     friend class M22LidarCalibration;
+    friend class M22NavStatus;
     Q_PROPERTY(bool recognized READ recognized NOTIFY recognizedChanged)
     Q_PROPERTY(Fact* pitOff READ pitOff CONSTANT)
     Q_PROPERTY(Fact* pitTrue READ pitTrue CONSTANT)
@@ -20,6 +22,7 @@ class M22FactGroup final : public FactGroup
     Q_PROPERTY(Fact* frcRaw READ frcRaw CONSTANT)
     Q_PROPERTY(M22ForceCalibration* forceCalibration READ forceCalibration CONSTANT)
     Q_PROPERTY(M22LidarCalibration* lidarCalibration READ lidarCalibration CONSTANT)
+    Q_PROPERTY(M22NavStatus* navStatus READ navStatus CONSTANT)
     Q_PROPERTY(Fact* cntFdes READ cntFdes CONSTANT)
     Q_PROPERTY(bool contactMode READ contactMode NOTIFY stateChanged)
     Q_PROPERTY(int pitchChannel READ pitchChannel NOTIFY stateChanged)
@@ -55,6 +58,8 @@ public:
     M22ForceCalibration* forceCalibration() { return &_calibration; }
 
     M22LidarCalibration* lidarCalibration() { return &_lidarCalibration; }
+
+    M22NavStatus* navStatus() { return &_navStatus; }
 
     Fact* cntFdes() { return &_cntFdes; }
 
@@ -114,4 +119,5 @@ private:
     int _returnChannel = 0;
     M22ForceCalibration _calibration{*this};
     M22LidarCalibration _lidarCalibration{*this};
+    M22NavStatus _navStatus{*this};
 };

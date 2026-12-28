@@ -780,7 +780,7 @@ SetupPage {
                         text:           qsTr("双雷达")
                         visible:        !!sensorContent.lidarCal
                         checked:        sensorContent.showLidar
-                        indicatorGreen: !sensorContent.lidarCal || !sensorContent.lidarCal.online || sensorContent.lidarCal.calibratedActive
+                        indicatorGreen: !!sensorContent.lidarCal && sensorContent.lidarCal.online && sensorContent.lidarCal.calibratedActive
                         enabled:        !controller.calibrationActive && !sensorContent.forceBusy && !sensorContent.lidarBusy
                         onClicked: {
                             sensorContent.forceOpen = false

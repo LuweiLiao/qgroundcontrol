@@ -14,7 +14,10 @@ ColumnLayout {
     signal closeRequested()
 
     readonly property var cal: group ? group.lidarCalibration : null
+    readonly property var nav: group ? group.navStatus : null
     readonly property int status: cal ? cal.state : 0
+    readonly property bool switching: status === 5
+    readonly property bool restoring: status === 6
     readonly property bool sampling: status >= 11 && status <= 14
     readonly property bool solving: status === 19
     readonly property int pose: sampling ? status - 10 : (status >= 1 && status <= 4 ? status : 0)
@@ -69,11 +72,20 @@ ColumnLayout {
 
     function poseGuidance() {
         if (!cal) return qsTr("等待连接")
+        if (switching) {
+            return qsTr("正在暂停机载 LIO2 并切换至双雷达校准模式，请稍候…")
+        }
+        if (restoring) {
+            return qsTr("正在重启 FAST-LIO2 并加载外参，请放平机身并保持静止…")
+        }
         if (failed && !cal.pending) {
             return qsTr("校准未通过门禁，旧外参保持不变。请检查质量条与日志后重新校准。")
         }
         if (success && !cal.busy) {
-            return qsTr("校准通过质量门禁并已保存生效，无需重启飞控。")
+            if (nav && nav.calLoaded && nav.calVersion > 0) {
+                return qsTr("校准通过门禁并已由 FAST-LIO2 加载确认（V%1），无需重启飞控。").arg(nav.calVersion)
+            }
+            return qsTr("校准通过门禁并已保存至 RK3588S，正在等待 FAST-LIO2 加载确认。")
         }
         if (solving) {
             return qsTr("四姿态采样完成，RK3588S 正在联合解算双雷达外参（约 5 秒）…")
@@ -390,13 +402,17 @@ ColumnLayout {
                     ok: !!root.cal && root.cal.still
                 }
                 StatusPill {
-                    label: root.vehicle && root.vehicle.armed ? qsTr("飞控已解锁") : qsTr("飞控已上锁")
-                    ok: !root.vehicle || !root.vehicle.armed
-                    alert: !!root.vehicle && root.vehicle.armed
+                    label: !root.vehicle ? qsTr("飞控未知")
+                           : (root.vehicle.armed ? qsTr("飞控已解锁") : qsTr("飞控已上锁"))
+                    ok: !!root.vehicle && !root.vehicle.armed
+                    alert: !root.vehicle || root.vehicle.armed
                 }
                 StatusPill {
-                    label: root.cal && root.cal.calibratedActive ? qsTr("外参：已标定") : qsTr("外参：CAD 初值")
-                    ok: !!root.cal && root.cal.calibratedActive
+                    label: !root.cal || !root.cal.online ? qsTr("外参：未知")
+                           : (root.cal.calibratedActive
+                              ? (root.nav && root.nav.calVersion > 0 ? qsTr("外参：已标定 V%1").arg(root.nav.calVersion) : qsTr("外参：已标定"))
+                              : qsTr("外参：CAD 初值"))
+                    ok: !!root.cal && root.cal.online && root.cal.calibratedActive
                 }
             }
 

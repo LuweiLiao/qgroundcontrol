@@ -20,6 +20,9 @@ class M22LidarCalibration final : public QObject
     Q_PROPERTY(int outcome READ outcome NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool stale READ stale NOTIFY changed)
+    Q_PROPERTY(bool interlockActive READ interlockActive NOTIFY changed)
+    Q_PROPERTY(bool switching READ switching NOTIFY changed)
+    Q_PROPERTY(bool restoring READ restoring NOTIFY changed)
     Q_PROPERTY(bool pending READ pending NOTIFY changed)
     Q_PROPERTY(bool canStart READ canStart NOTIFY changed)
     Q_PROPERTY(bool canConfirm READ canConfirm NOTIFY changed)
@@ -64,7 +67,13 @@ public:
 
     bool pending() const { return _pending != None; }
 
-    bool busy() const { return pending() || _waiting() || _sampling() || _solving(); }
+    bool switching() const { return _state == Switching; }
+
+    bool restoring() const { return _state == Restoring; }
+
+    bool busy() const { return pending() || _switching() || _waiting() || _sampling() || _solving(); }
+
+    bool interlockActive() const;
 
     bool stale() const;
     bool canStart() const;
@@ -72,7 +81,7 @@ public:
     bool canCancel() const;
     double progress() const;
 
-    int readyMask() const { return online() ? _readyMask : 0; }
+    int readyMask() const;
 
     bool leftOnline() const { return (readyMask() & BitLeft) != 0; }
 
@@ -140,6 +149,8 @@ private:
         WaitPose2 = 2,
         WaitPose3 = 3,
         WaitPose4 = 4,
+        Switching = 5,
+        Restoring = 6,
         SamplePose1 = 11,
         SamplePose2 = 12,
         SamplePose3 = 13,
@@ -160,6 +171,8 @@ private:
     };
 
     static constexpr int AllResultsMask = 0x7F;
+
+    bool _switching() const { return _state == Switching || _state == Restoring; }
 
     bool _waiting() const { return _state >= WaitPose1 && _state <= WaitPose4; }
 
@@ -185,7 +198,8 @@ private:
     qint64 _stateAt = -1;
     qint64 _progressAt = -1;
     qint64 _readyAt = -1;
-    qint64 _attitudeAt = -1;
+    qint64 _pitchAt = -1;
+    qint64 _rollAt = -1;
     qint64 _syncAt = -1;
     quint32 _stateBootMs = 0;
     quint32 _progressBootMs = 0;

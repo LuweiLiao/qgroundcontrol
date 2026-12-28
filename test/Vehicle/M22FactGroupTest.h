@@ -21,4 +21,7 @@ private slots:
     void _lidarCalibrationSupport();
     void _lidarCalibrationSequence();
     void _lidarCalibrationGuards();
+    void _navStatusTelemetryAndSummary();
+    void _lidarCalibrationHardening();
+    void _lio2ParameterLabels();
 };

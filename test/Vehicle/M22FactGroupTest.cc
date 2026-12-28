@@ -6,6 +6,7 @@
 #include "M22FactGroup.h"
 #include "MAVLinkLib.h"
 #include "ParameterManager.h"
+#include "StatusTextHandler.h"
 #include "Vehicle.h"
 
 void M22FactGroupTest::_stickAndReturnSwitch()
@@ -616,6 +617,122 @@ void M22FactGroupTest::_lidarCalibrationGuards()
     group._parametersReady(false);
     QVERIFY(!cal->supported());
     QVERIFY(cal->messages().isEmpty());
+}
+
+void M22FactGroupTest::_navStatusTelemetryAndSummary()
+{
+    QVERIFY(_vehicle);
+    M22FactGroup group(_vehicle);
+    auto* nav = group.navStatus();
+    auto* pm = _vehicle->parameterManager();
+
+    // Companion status arriving BEFORE parametersReady must be cached and emit summary once M22 is recognized.
+    const quint32 healthyMask =
+        (1U << 0) | (1U << 1) | (1U << 2) | (1U << 3) | (1U << 4) | (1U << 5) |
+        (3U << 6) | (1U << 9) | (1U << 10) | (1U << 11) | (1U << 12) |
+        (1U << 13) | (1U << 14) | (1U << 15) | (1U << 17) | (1U << 18) | (1U << 23);
+    receiveNamedValue(group, _vehicle, "RKSysSt", static_cast<float>(healthyMask), 1000, MAV_COMP_ID_ONBOARD_COMPUTER);
+    receiveNamedValue(group, _vehicle, "CalVer", 3.0f, 1000, MAV_COMP_ID_ONBOARD_COMPUTER);
+    receiveNamedValue(group, _vehicle, "LioHz", 50.0f, 1000, MAV_COMP_ID_ONBOARD_COMPUTER);
+    receiveNamedValue(group, _vehicle, "RKTemp", 51.5f, 1000, MAV_COMP_ID_ONBOARD_COMPUTER);
+    QVERIFY(nav->statusFresh());
+    QVERIFY(nav->rkOnline());
+    QCOMPARE(nav->mode(), 3);
+    QCOMPARE(nav->severityLevel(), 1);
+    QVERIFY(nav->leftOnline() && nav->rightOnline() && nav->ptpLocked() && nav->calLoaded());
+    QCOMPARE(nav->calVersion(), 3);
+    QVERIFY(qAbs(nav->lioHz() - 50.0) < 0.01);
+
+    auto* handler = _vehicle->findChild<StatusTextHandler*>();
+    QVERIFY(handler);
+    const int beforeMsgs = handler->messages().size();
+
+    pm->getParameter(-1, QStringLiteral("FRAME_CLASS"))->containerSetRawValue(7);
+    pm->getParameter(-1, QStringLiteral("FRAME_TYPE"))->containerSetRawValue(24);
+    receiveFloatParameter(group, _vehicle, "TTLT_ENABLE", 1);
+    group._parametersReady(true);
+    QVERIFY(nav->supported());
+    QCOMPARE(handler->messages().size(), beforeMsgs + 1);
+    QVERIFY(handler->messages().last()->getText().startsWith(QStringLiteral("M22 RK:")));
+
+    // Decode FCU M22EkfSrc (SRC2, all 5 axes LIO2=2, fused bits 12..16, origin bit 17, core 1, cal interlock bit 23).
+    const quint32 ekfMask =
+        2U | (2U << 2) | (2U << 4) | (2U << 6) | (2U << 8) | (2U << 10) |
+        (1U << 12) | (1U << 13) | (1U << 14) | (1U << 15) | (1U << 16) |
+        (1U << 17) | (1U << 20) | (1U << 23);
+    receiveNamedValue(group, _vehicle, "M22EkfSrc", static_cast<float>(ekfMask), 1100, MAV_COMP_ID_AUTOPILOT1);
+    QVERIFY(nav->ekfSrcFresh());
+    QCOMPARE(nav->ekfActiveSet(), 2);
+    QCOMPARE(nav->ekfPrimaryCore(), 1);
+    QCOMPARE(nav->ekfPosXyText(), QStringLiteral("LIO2"));
+    QCOMPARE(nav->ekfPosZText(), QStringLiteral("LIO2"));
+    QVERIFY(nav->ekfPosXyFused() && nav->ekfOriginValid() && nav->fcuCalInterlock());
+    QVERIFY(!nav->ekfHeightFallback());
+
+    // Height fallback bit 18 -> degrades overall severity!
+    receiveNamedValue(group, _vehicle, "M22EkfSrc", static_cast<float>(ekfMask | (1U << 18)), 1200, MAV_COMP_ID_AUTOPILOT1);
+    QVERIFY(nav->ekfHeightFallback());
+    QCOMPARE(nav->severityLevel(), 4);
+}
+
+void M22FactGroupTest::_lidarCalibrationHardening()
+{
+    QVERIFY(_vehicle);
+    M22FactGroup group(_vehicle);
+    group._recognized = true;
+    auto* cal = group.lidarCalibration();
+    cal->setSupported(true);
+
+    // P0-12: LdrReady expiring must clear leftOnline/rightOnline/ptpLocked even while LdrCalS is fresh!
+    receiveNamedValue(group, _vehicle, "LdrReady", 0x2F, 100, MAV_COMP_ID_ONBOARD_COMPUTER);
+    receiveNamedValue(group, _vehicle, "LdrCalS", 0, 100, MAV_COMP_ID_ONBOARD_COMPUTER);
+    QVERIFY(cal->leftOnline() && cal->rightOnline() && cal->ptpLocked() && cal->fcuSeen());
+    cal->_readyAt = group._clock.elapsed() - 3500;
+    receiveNamedValue(group, _vehicle, "LdrCalS", 0, 200, MAV_COMP_ID_ONBOARD_COMPUTER);
+    QVERIFY(cal->online());
+    QCOMPARE(cal->readyMask(), 0);
+    QVERIFY(!cal->leftOnline());
+    QVERIFY(!cal->canStart());
+
+    // Missing fcuSeen bit (0x07 instead of 0x27) must block Start.
+    receiveNamedValue(group, _vehicle, "LdrReady", 0x07, 300, MAV_COMP_ID_ONBOARD_COMPUTER);
+    QVERIFY(!cal->fcuSeen());
+    QVERIFY(!cal->canStart());
+
+    // LdrCalS=5 (Switching) & LdrCalS=6 (Restoring) supported cleanly and hold interlockActive even if stale (P0-13)!
+    receiveNamedValue(group, _vehicle, "LdrReady", 0x2F, 400, MAV_COMP_ID_ONBOARD_COMPUTER);
+    receiveNamedValue(group, _vehicle, "LdrCalS", 5, 400, MAV_COMP_ID_ONBOARD_COMPUTER);
+    QVERIFY(cal->switching() && cal->busy() && cal->interlockActive());
+    cal->_stateAt = -1;
+    QVERIFY(cal->stale());
+    QVERIFY(cal->interlockActive());  // Tilt/param interlock MUST NOT drop on transient telemetry timeout!
+    receiveNamedValue(group, _vehicle, "LdrCalS", 6, 500, MAV_COMP_ID_ONBOARD_COMPUTER);
+    QVERIFY(cal->restoring() && cal->busy());
+    receiveNamedValue(group, _vehicle, "LdrCalS", 0, 600, MAV_COMP_ID_ONBOARD_COMPUTER);
+    QVERIFY(!cal->busy() && !cal->interlockActive());
+}
+
+void M22FactGroupTest::_lio2ParameterLabels()
+{
+    QVERIFY(_vehicle);
+    auto* pm = _vehicle->parameterManager();
+    M22FactGroup group(_vehicle);
+    pm->getParameter(-1, QStringLiteral("FRAME_CLASS"))->containerSetRawValue(7);
+    pm->getParameter(-1, QStringLiteral("FRAME_TYPE"))->containerSetRawValue(24);
+    receiveFloatParameter(group, _vehicle, "TTLT_ENABLE", 1);
+    receiveFloatParameter(group, _vehicle, "LIO2_TYPE", 1);
+    auto* posxy = pm->getParameter(-1, QStringLiteral("EK3_SRC2_POSXY"));
+    posxy->setMetaData(new FactMetaData(posxy->type(), posxy));
+    posxy->setEnumInfo({"None", "GPS", "ExternalNav"}, {0, 3, 6});
+    auto* yaw = pm->getParameter(-1, QStringLiteral("EK3_SRC2_YAW"));
+    yaw->setMetaData(new FactMetaData(yaw->type(), yaw));
+    yaw->setEnumInfo({"Compass", "ExternalNav", "GSF"}, {1, 6, 8});
+
+    group._parametersReady(true);
+    QVERIFY(posxy->enumValues().contains(9));
+    QVERIFY(yaw->enumValues().contains(8));
+    QVERIFY(yaw->enumValues().contains(9));
+    QCOMPARE(yaw->enumStrings().at(yaw->enumValues().indexOf(8)), QStringLiteral("GSF"));
 }
 
 UT_REGISTER_TEST(M22FactGroupTest, TestLabel::Integration, TestLabel::Vehicle)

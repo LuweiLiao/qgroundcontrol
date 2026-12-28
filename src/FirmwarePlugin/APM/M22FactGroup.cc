@@ -107,6 +107,7 @@ void M22FactGroup::_parametersReady(bool ready)
     const bool m22 = ready && matchesFrame();
     _calibration.setSupported(m22 && _vehicle->parameterManager()->parameterExists(-1, QStringLiteral("TTLT_FRC_BZ")));
     _lidarCalibration.setSupported(m22);
+    _navStatus.setSupported(m22);
     if (m22 != _recognized) {
         _recognized = m22;
         emit recognizedChanged();
@@ -140,6 +141,18 @@ void M22FactGroup::_parametersReady(bool ready)
             labelOption(fact, 250, tr("M22 重心在线估计"));
         }
     }
+    if (pm->parameterExists(-1, QStringLiteral("LIO2_TYPE"))) {
+        for (int set = 1; set <= 3; ++set) {
+            for (const char* axis : {"POSXY", "VELXY", "POSZ", "VELZ", "YAW"}) {
+                const auto key = QStringLiteral("EK3_SRC%1_%2").arg(set).arg(QLatin1String(axis));
+                if (pm->parameterExists(-1, key)) {
+                    auto* fact = pm->getParameter(-1, key);
+                    labelOption(fact, 6, tr("ExternalNav (动捕)"));
+                    labelOption(fact, 9, tr("LIO2 (双雷达定位)"));
+                }
+            }
+        }
+    }
     _timer.start();
 }
 
@@ -149,12 +162,21 @@ void M22FactGroup::handleMessage(Vehicle* vehicle, const mavlink_message_t& mess
         return;
     }
     if (message.compid == M22LidarCalibration::companionCompId) {
-        if (_lidarCalibration.supported() && message.msgid == MAVLINK_MSG_ID_NAMED_VALUE_FLOAT) {
+        const auto now = _clock.elapsed();
+        if (message.msgid == MAVLINK_MSG_ID_HEARTBEAT) {
+            _navStatus.handleCompanionHeartbeat(now);
+            return;
+        }
+        if (message.msgid == MAVLINK_MSG_ID_NAMED_VALUE_FLOAT) {
             mavlink_named_value_float_t data{};
             mavlink_msg_named_value_float_decode(&message, &data);
             const QByteArray name(data.name, sizeof(data.name));
             const auto key = name.left(name.indexOf('\0'));
-            _lidarCalibration.handleTelemetry(key, data.value, data.time_boot_ms);
+            // Always cache companion nav status even while parameters are still loading!
+            _navStatus.handleCompanionTelemetry(key, data.value, data.time_boot_ms, now);
+            if (_lidarCalibration.supported()) {
+                _lidarCalibration.handleTelemetry(key, data.value, data.time_boot_ms);
+            }
         }
         return;
     }
@@ -173,6 +195,10 @@ void M22FactGroup::handleMessage(Vehicle* vehicle, const mavlink_message_t& mess
     const auto key = name.left(name.indexOf('\0'));
     if (_calibration.supported() && (key == "FrcCalS" || key == "FrcCalP")) {
         _calibration.handleTelemetry(key, data.value, data.time_boot_ms);
+        return;
+    }
+    if (key == "M22EkfSrc") {
+        _navStatus.handleFcuEkfSrc(data.value, data.time_boot_ms, _clock.elapsed());
         return;
     }
     if (_recognized && (key == "ForceN" || key == "CntFdes" || key == "FrcRaw")) {
@@ -280,7 +306,7 @@ QString M22FactGroup::_controlBlock() const
     if (_calibration.busy() && !_calibration.stale()) {
         return tr("请先完成或取消力传感器校准");
     }
-    if (_lidarCalibration.busy() && !_lidarCalibration.stale()) {
+    if (_lidarCalibration.interlockActive()) {
         return tr("请先完成或取消双雷达外参校准");
     }
     if (!_recognized || MultiVehicleManager::instance()->activeVehicle() != _vehicle ||
@@ -339,6 +365,7 @@ void M22FactGroup::_tick()
     _expireForces(now);
     _calibration.tick(now);
     _lidarCalibration.tick(now);
+    _navStatus.tick(now);
     const bool current = MultiVehicleManager::instance()->activeVehicle() == _vehicle;
     const bool valid =
         _fresh(_offAt) && _fresh(_trueAt) && _fresh(_rtzAt) && !_vehicle->vehicleLinkManager()->communicationLost();

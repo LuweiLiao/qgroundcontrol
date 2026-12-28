@@ -21,6 +21,8 @@ target_sources(${CMAKE_PROJECT_NAME}
         M22ForceCalibration.h
         M22LidarCalibration.cc
         M22LidarCalibration.h
+        M22NavStatus.cc
+        M22NavStatus.h
         ArduPlaneFirmwarePlugin.cc
         ArduPlaneFirmwarePlugin.h
         ArduRoverFirmwarePlugin.cc
@@ -131,6 +133,7 @@ qt_add_qml_module(APMFirmwareModule
         APMMainStatusIndicator.qml
         APMSupportForwardingIndicator.qml
         M22Indicator.qml
+        M22NavIndicator.qml
     NO_PLUGIN
 )
 

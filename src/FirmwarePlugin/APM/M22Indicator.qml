@@ -88,49 +88,60 @@ Item {
         id: readout
         anchors.verticalCenter: parent.verticalCenter
         height: parent.height
-        spacing: ScreenTools.defaultFontPixelWidth * 1.4
+        spacing: ScreenTools.defaultFontPixelWidth * 1.2
 
-        QGCColoredImage {
-            anchors.verticalCenter: parent.verticalCenter
-            height: parent.height * 0.92
-            width: height
-            sourceSize.height: height
-            source: "/qmlimages/Quad.svg"
-            fillMode: Image.PreserveAspectFit
-            color: control.live ? tiltPalette.text : tiltPalette.colorOrange
+        M22NavIndicator {
+            id: navBadge
+            nav: control.tilt ? control.tilt.navStatus : null
+            vehicle: control.aircraft
         }
-        Reading {
-            caption: control.live ? qsTr("实际") : qsTr("数据中断")
-            captionSample: qsTr("数据中断")
-            reading: control.degrees(control.actual)
-            sample: "-180.0°"
-            ink: control.live ? tiltPalette.text : tiltPalette.colorOrange
-        }
-        Reading {
-            caption: control.atZero ? qsTr("指令归零") : qsTr("指令")
-            captionSample: qsTr("指令归零")
-            reading: control.degrees(control.offset)
-            sample: "-120.0°"
-        }
-        Reading {
-            caption: qsTr("变姿杆")
-            reading: control.stickText
-            sample: qsTr("未回中")
-            ink: control.centered === true ? tiltPalette.colorGreen
-                 : control.centered === false ? tiltPalette.colorRed : tiltPalette.colorOrange
-        }
-        Reading {
-            caption: qsTr("回零开关")
-            reading: control.switchText
-            sample: qsTr("低位")
-            ink: control.returnPwm > 0 && control.returnPwm < 1500 ? tiltPalette.text : tiltPalette.colorOrange
-        }
-    }
 
-    MouseArea {
-        anchors.fill: parent
-        readonly property var hostWindow: control.Window.window
-        onClicked: if (hostWindow) hostWindow.showIndicatorDrawer(tiltPage, control)
+        Item {
+            id: tiltArea
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: tiltRow.width
+
+            Row {
+                id: tiltRow
+                anchors.verticalCenter: parent.verticalCenter
+                height: parent.height
+                spacing: ScreenTools.defaultFontPixelWidth * 1.4
+
+                Reading {
+                    caption: control.live ? qsTr("实际") : qsTr("数据中断")
+                    captionSample: qsTr("数据中断")
+                    reading: control.degrees(control.actual)
+                    sample: "-180.0°"
+                    ink: control.live ? tiltPalette.text : tiltPalette.colorOrange
+                }
+                Reading {
+                    caption: control.atZero ? qsTr("指令归零") : qsTr("指令")
+                    captionSample: qsTr("指令归零")
+                    reading: control.degrees(control.offset)
+                    sample: "-120.0°"
+                }
+                Reading {
+                    caption: qsTr("变姿杆")
+                    reading: control.stickText
+                    sample: qsTr("未回中")
+                    ink: control.centered === true ? tiltPalette.colorGreen
+                         : control.centered === false ? tiltPalette.colorRed : tiltPalette.colorOrange
+                }
+                Reading {
+                    caption: qsTr("回零开关")
+                    reading: control.switchText
+                    sample: qsTr("低位")
+                    ink: control.returnPwm > 0 && control.returnPwm < 1500 ? tiltPalette.text : tiltPalette.colorOrange
+                }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                readonly property var hostWindow: control.Window.window
+                onClicked: if (hostWindow) hostWindow.showIndicatorDrawer(tiltPage, tiltArea)
+            }
+        }
     }
     Component {
         id: tiltPage

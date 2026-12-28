@@ -16,7 +16,7 @@ SetupPage {
             readonly property var aircraft: controller.vehicle
             readonly property var tilt: aircraft && aircraft.factGroupNames.includes("m22") ? aircraft.getFactGroup("m22") : null
             readonly property bool calibrating: !!tilt && ((tilt.forceCalibration.busy && !tilt.forceCalibration.stale)
-                                                           || (tilt.lidarCalibration.busy && !tilt.lidarCalibration.stale))
+                                                           || tilt.lidarCalibration.interlockActive)
             readonly property bool writable: !!aircraft && aircraft === QGroundControl.multiVehicleManager.activeVehicle
                                              && aircraft.parameterManager.parametersReady && !aircraft.armed
                                              && !aircraft.vehicleLinkManager.communicationLost
@@ -82,18 +82,31 @@ SetupPage {
 
             function positioningRows() {
                 const rows = [
-                    ["VISO_TYPE", "外部视觉/雷达定位类型 (修改需重启)"],
-                    ["VISO_DELAY_MS", "外部定位延迟补偿 (ms，动捕15 / 雷达20–30)"],
-                    ["VISO_POS_M_NSE", "外部定位位置噪声标准差 (m)"],
-                    ["VISO_VEL_M_NSE", "外部定位速度噪声标准差 (m/s)"],
-                    ["VISO_YAW_M_NSE", "外部定位航向噪声标准差 (rad)"],
-                    ["VISO_POS_X", "外部定位安装偏移 X (m，M22请保持0)"],
-                    ["VISO_POS_Y", "外部定位安装偏移 Y (m，M22请保持0)"],
-                    ["VISO_POS_Z", "外部定位安装偏移 Z (m，M22请保持0)"],
-                    ["VISO_ORIENT", "外部定位坐标系朝向 (0=默认NED)"],
-                    ["VISO_QUAL_MIN", "最低质量门限 (MAVLink请保持0)"],
-                    ["VISO_SCALE", "外部定位尺度系数 (雷达请保持1)"],
-                    ["EK3_SRC_OPTIONS", "EKF3 定位源选项"],
+                    ["VISO_TYPE", "动捕外部定位类型 VISO (修改需重启)"],
+                    ["VISO_COMPID", "动捕 MAVLink 组件号 (推荐 197，0=不限)"],
+                    ["VISO_DELAY_MS", "动捕定位延迟补偿 (ms，推荐 15)"],
+                    ["VISO_POS_M_NSE", "动捕位置噪声标准差 (m)"],
+                    ["VISO_VEL_M_NSE", "动捕速度噪声标准差 (m/s)"],
+                    ["VISO_YAW_M_NSE", "动捕航向噪声标准差 (rad)"],
+                    ["VISO_POS_X", "动捕安装偏移 X (m，M22请保持0)"],
+                    ["VISO_POS_Y", "动捕安装偏移 Y (m，M22请保持0)"],
+                    ["VISO_POS_Z", "动捕安装偏移 Z (m，M22请保持0)"],
+                    ["VISO_ORIENT", "动捕坐标系朝向 (0=默认NED)"],
+                    ["VISO_QUAL_MIN", "动捕最低质量门限 (请保持0)"],
+                    ["VISO_SCALE", "动捕尺度系数 (请保持1)"],
+                    ["LIO2_TYPE", "双雷达外部定位类型 LIO2 (1=MAVLink，修改需重启)"],
+                    ["LIO2_COMPID", "双雷达 MAVLink 组件号 (RK3588S 固定 191)"],
+                    ["LIO2_DELAY_MS", "双雷达观测延迟补偿 (ms，推荐 25)"],
+                    ["LIO2_POS_M_NSE", "双雷达位置观测噪声下限 (m，推荐 0.10)"],
+                    ["LIO2_VEL_M_NSE", "双雷达速度观测噪声下限 (m/s，推荐 0.15)"],
+                    ["LIO2_YAW_M_NSE", "双雷达航向观测噪声下限 (rad，推荐 0.15)"],
+                    ["LIO2_POS_X", "双雷达参考点偏移 X (m，已在RK补偿请保持0)"],
+                    ["LIO2_POS_Y", "双雷达参考点偏移 Y (m，已在RK补偿请保持0)"],
+                    ["LIO2_POS_Z", "双雷达参考点偏移 Z (m，已在RK补偿请保持0)"],
+                    ["LIO2_ORIENT", "双雷达坐标系朝向 (0=默认NED)"],
+                    ["LIO2_QUAL_MIN", "双雷达最低观测质量 (请保持0)"],
+                    ["LIO2_SCALE", "双雷达尺度系数 (请保持1)"],
+                    ["EK3_SRC_OPTIONS", "EKF3 定位源选项 (双源保持 0 避免跨组融合速度)"],
                     ["GPS1_TYPE", "主 GPS 类型 (室内请设 0)"]
                 ]
                 for (const set of [1, 2, 3]) {
