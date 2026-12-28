@@ -39,6 +39,7 @@ M22NavStatus::M22NavStatus(M22FactGroup& group) : QObject(&group), _group(group)
                      text.startsWith(QStringLiteral("EKF variance:")) ||
                      text.startsWith(QStringLiteral("Tilt servo ")) ||
                      text.startsWith(QStringLiteral("Force sensor:")) ||
+                     text.startsWith(QStringLiteral("VESC:")) ||
                      text.startsWith(QStringLiteral("Using EKF Source Set")));
                 if (isCompanionEvent || isFcuEvent) {
                     _appendEvent(M22StatusTextZh::translate(text));
@@ -138,7 +139,10 @@ QString M22NavStatus::shortModeLabel() const
         case ModeBoot: return tr("启动");
         case ModeWait: return tr("等待");
         case ModeInit: return tr("初始");
-        case ModeLio:  return degraded() ? tr("降级") : tr("正常");
+        case ModeLio:
+            if (ekfSrcFresh() && ekfActiveSet() == 3) return tr("气压");
+            if (ekfSrcFresh() && ekfActiveSet() == 2) return tr("动捕");
+            return degraded() ? tr("降级") : tr("正常");
         case ModeCal:  return tr("校准");
         case ModeSwitch: return tr("切换");
         case ModeFault: return tr("故障");
@@ -166,7 +170,9 @@ int M22NavStatus::severityLevel() const
         return SevInit;
     }
     if (m == ModeLio) {
-        if (degraded() || !leftOnline() || !rightOnline() || !ptpLocked() || !originConfirmed() || ekfHeightFallback()) {
+        const bool ekfNotPrimary = ekfSrcFresh() && (ekfActiveSet() != 1 || !ekfPosXyFused());
+        if (degraded() || !leftOnline() || !rightOnline() || !ptpLocked() || !originConfirmed() ||
+            ekfHeightFallback() || ekfNotPrimary) {
             return SevDegraded;
         }
         return SevOk;
@@ -227,7 +233,7 @@ QString M22NavStatus::ekfPosZText() const
 
 QString M22NavStatus::ekfVelZText() const
 {
-    return ekfSrcFresh() ? decodeAxisSrc(_ekfMask >> 8, true, false) : tr("未知");
+    return ekfSrcFresh() ? decodeAxisSrc(_ekfMask >> 8, false, false) : tr("未知");
 }
 
 QString M22NavStatus::ekfYawText() const

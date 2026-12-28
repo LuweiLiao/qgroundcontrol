@@ -103,6 +103,12 @@ QString translateLioReason(const QString& reason)
     if (r == QLatin1String("cal active") || r == QLatin1String("calibrating")) {
         return QStringLiteral("进入校准模式");
     }
+    if (r == QLatin1String("no pose data")) {
+        return QStringLiteral("无位姿数据");
+    }
+    if (r == QLatin1String("out of memory")) {
+        return QStringLiteral("内存不足");
+    }
     return reason.trimmed();
 }
 
@@ -463,6 +469,8 @@ QString translate(const QString& raw)
         // M22 EKF failover & source switching
         {QStringLiteral("M22 EKF: LIO2 lost >1.5s -> SRC3 Baro + AltHold"),
          QStringLiteral("M22 导航：双雷达定位丢失超 1.5 秒，已切气压计+纯陀螺并转定高模式")},
+        {QStringLiteral("M22 EKF: LIO2 EKF fault >2.5s -> SRC3 Baro + AltHold"),
+         QStringLiteral("M22 导航：双雷达融合异常超 2.5 秒，已切气压计+纯陀螺并转定高模式")},
         {QStringLiteral("M22 EKF: LIO2 lost >1.5s (no MoCap) -> failsafe"),
          QStringLiteral("M22 导航：双雷达定位丢失超 1.5 秒（无动捕），已触发定位保护")},
         {QStringLiteral("M22 EKF: switched to SRC3 Baro+Gyro"),
@@ -590,6 +598,8 @@ QString translate(const QString& raw)
          QStringLiteral("激光定位：新外参初始化失败，正在自动回退旧外参")},
         {QStringLiteral("M22 LIO: Failed to start LIO service"), QStringLiteral("激光定位：FAST-LIO2 服务启动失败")},
         {QStringLiteral("M22 LIO: Failed to restore LIO service"), QStringLiteral("激光定位：FAST-LIO2 服务恢复失败")},
+        {QStringLiteral("M22 LIO: Cal corrupt, using relative fallback"), QStringLiteral("激光定位：活动外参损坏，已回退默认相对外参")},
+        {QStringLiteral("M22 LIO: No previous cal to rollback"), QStringLiteral("激光定位：无历史外参可供回退")},
 
         {QStringLiteral("M22 LidarCal: Aborted, vehicle armed"), QStringLiteral("双雷达校准：飞机已解锁，校准中止")},
         {QStringLiteral("M22 LidarCal: Aborted armed"), QStringLiteral("双雷达校准：飞机已解锁，校准中止")},
@@ -612,6 +622,7 @@ QString translate(const QString& raw)
          QStringLiteral("双雷达校准：当前校准由另一台地面站占用")},
         {QStringLiteral("M22 LidarCal: Service start failed"), QStringLiteral("双雷达校准：机载校准服务启动失败")},
         {QStringLiteral("M22 LidarCal: Cal daemon IPC timeout"), QStringLiteral("双雷达校准：机载校准进程通信超时")},
+        {QStringLiteral("M22 LidarCal: Cal daemon start timeout"), QStringLiteral("双雷达校准：机载校准进程启动超时")},
         {QStringLiteral("M22 LidarCal: Cal daemon lost, restoring"),
          QStringLiteral("双雷达校准：校准进程断连，正在恢复定位")},
         {QStringLiteral("M22 LidarCal: Idle timeout, restoring"),
@@ -720,15 +731,37 @@ QString translate(const QString& raw)
     if ((m = reContactOverload.match(t)).hasMatch()) {
         return QStringLiteral("M22 接触：接触力过载（%1 N）！请立即将摇杆回中").arg(m.captured(1));
     }
+    static const QRegularExpression reContactApproach(QStringLiteral("^M22 Contact: approach ready \\(Fmax ([+-]?[0-9.]+)N\\)$"));
+    if ((m = reContactApproach.match(t)).hasMatch()) {
+        return QStringLiteral("M22 接触：接近阶段已就绪（限力 %1 N）").arg(m.captured(1));
+    }
     static const QRegularExpression reContactUnloading(QStringLiteral("^M22 Contact: (.+) - unloading$"));
     if ((m = reContactUnloading.match(t)).hasMatch()) {
         QString reason = m.captured(1).trimmed();
-        if (reason.contains(QLatin1String("tilt"), Qt::CaseInsensitive)) reason = QStringLiteral("机身倾转变化");
+        if (reason.contains(QLatin1String("ekf"), Qt::CaseInsensitive)) reason = QStringLiteral("EKF 位姿重置");
+        else if (reason.contains(QLatin1String("pos"), Qt::CaseInsensitive)) reason = QStringLiteral("定位丢失");
+        else if (reason.contains(QLatin1String("tilt"), Qt::CaseInsensitive)) reason = QStringLiteral("机身倾转变化");
         else if (reason.contains(QLatin1String("sensor"), Qt::CaseInsensitive)) reason = QStringLiteral("力传感器异常");
         else if (reason.contains(QLatin1String("overload"), Qt::CaseInsensitive)) reason = QStringLiteral("接触力过载");
         else if (reason.contains(QLatin1String("mode"), Qt::CaseInsensitive)) reason = QStringLiteral("退出接触模式");
         else if (reason.contains(QLatin1String("disarm"), Qt::CaseInsensitive)) reason = QStringLiteral("准备上锁");
         return QStringLiteral("M22 接触：%1，正在安全卸载接触力").arg(reason);
+    }
+    static const QRegularExpression reVescLost(QStringLiteral("^VESC: rear ESC (\\d+) STATUS1 lost$"));
+    if ((m = reVescLost.match(t)).hasMatch()) {
+        return QStringLiteral("尾桨电调故障：VESC %1 通信丢失！").arg(m.captured(1));
+    }
+    static const QRegularExpression reVescFault(QStringLiteral("^VESC: rear ESC (\\d+) output fault$"));
+    if ((m = reVescFault.match(t)).hasMatch()) {
+        return QStringLiteral("尾桨电调故障：VESC %1 输出异常！").arg(m.captured(1));
+    }
+    static const QRegularExpression reVescRestored(QStringLiteral("^VESC: rear ESC (\\d+) restored$"));
+    if ((m = reVescRestored.match(t)).hasMatch()) {
+        return QStringLiteral("尾桨电调：VESC %1 通信已恢复").arg(m.captured(1));
+    }
+    static const QRegularExpression reVescCleared(QStringLiteral("^VESC: rear ESC (\\d+) output fault cleared$"));
+    if ((m = reVescCleared.match(t)).hasMatch()) {
+        return QStringLiteral("尾桨电调：VESC %1 输出异常已清除").arg(m.captured(1));
     }
     static const QRegularExpression reForceHold(QStringLiteral("^M22 ForceCal: hold (.+)$"));
     if ((m = reForceHold.match(t)).hasMatch()) {

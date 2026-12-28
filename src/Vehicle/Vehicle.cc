@@ -3454,12 +3454,12 @@ void Vehicle::_textMessageReceived(MAV_COMPONENT componentid, MAV_SEVERITY sever
         readAloud = true;
     }
 
+    const QString displayText = M22StatusTextZh::translate(text);
     if (readAloud && !skipSpoken) {
-        _say(text);
+        _say(displayText);
     }
 
     emit textMessageReceived(id(), componentid, severity, text, description);
-    const QString displayText = M22StatusTextZh::translate(text);
     m_statusTextHandler->handleHTMLEscapedTextMessage(componentid, severity, displayText.toHtmlEscaped(), description);
 }
 
