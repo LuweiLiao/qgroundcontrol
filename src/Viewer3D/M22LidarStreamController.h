@@ -92,6 +92,7 @@ public:
 
     Q_INVOKABLE void clearMap();
     Q_INVOKABLE void resyncMap();
+    Q_INVOKABLE void refreshGeometries();
 
 signals:
     void activeChanged();
@@ -153,6 +154,8 @@ private:
     // Accumulated 3D map in Qt3D coordinates (keyed by quantized 5 mm voxel)
     QHash<quint64, int> _mapIndex;
     QVector<QVector3D> _mapPts;
+    QVector<quint64> _mapKeys;
+    int _mapRingCursor = 0;
 
     // Double-buffered live scan
     QVector<QVector3D> _stagingScan;

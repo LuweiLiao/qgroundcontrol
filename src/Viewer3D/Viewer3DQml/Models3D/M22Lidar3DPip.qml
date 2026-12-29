@@ -209,6 +209,7 @@ Item {
                 id: view3d
                 anchors.fill: parent
                 camera: cam3d
+                Component.onCompleted: stream.refreshGeometries()
 
                 environment: SceneEnvironment {
                     backgroundMode: SceneEnvironment.Color

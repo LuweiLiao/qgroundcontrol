@@ -15,7 +15,7 @@ constexpr uint8_t  kPktPose         = 1u;
 constexpr uint8_t  kPktMapVoxels    = 2u;
 constexpr uint8_t  kPktLiveScan     = 3u;
 constexpr float    kPtQuantScaleM   = 0.005f;
-constexpr int      kMaxMapPts       = 80000;
+constexpr int      kMaxMapPts       = 60000;
 constexpr int      kMaxScanPts      = 2500;
 constexpr int      kMaxTrajPts      = 1200;
 
@@ -143,6 +143,7 @@ void M22LidarStreamController::setActive(bool active)
         _hbTimer.start();
         _flushTimer.start();
         _sendSubPacket(0u, 0u);
+        refreshGeometries();
     } else {
         _sendSubPacket(2u, 0u);
         _hbTimer.stop();
@@ -242,10 +243,23 @@ void M22LidarStreamController::resyncMap()
     emit statsChanged();
 }
 
+void M22LidarStreamController::refreshGeometries()
+{
+    _flushMapGeometry();
+    _flushScanGeometry();
+    _flushTrajGeometry();
+    _mapDirty = false;
+    _scanDirty = false;
+    _trajDirty = false;
+    _lastMapFlushMs = _clock.elapsed();
+}
+
 void M22LidarStreamController::_resetLocalData(bool clearTraj)
 {
     _mapIndex.clear();
     _mapPts.clear();
+    _mapKeys.clear();
+    _mapRingCursor = 0;
     _stagingScan.clear();
     _liveScan.clear();
     _mapGeo.clearGeometry();
@@ -401,12 +415,23 @@ void M22LidarStreamController::_onReadyRead()
             if (hdr.pkt_type == kPktMapVoxels) {
                 for (int i = 0; i < cnt; ++i) {
                     const quint64 key = packPtKey(pts[i].x_q, pts[i].y_q, pts[i].z_q);
-                    if (!_mapIndex.contains(key) && _mapPts.size() < kMaxMapPts) {
+                    if (!_mapIndex.contains(key)) {
                         const QVector3D qt = fluToQt(pts[i].x_q * kPtQuantScaleM,
                                                      pts[i].y_q * kPtQuantScaleM,
                                                      pts[i].z_q * kPtQuantScaleM);
-                        _mapIndex.insert(key, _mapPts.size());
-                        _mapPts.append(qt);
+                        if (_mapPts.size() < kMaxMapPts) {
+                            const int idx = _mapPts.size();
+                            _mapIndex.insert(key, idx);
+                            _mapPts.append(qt);
+                            _mapKeys.append(key);
+                        } else {
+                            const int slot = _mapRingCursor;
+                            _mapRingCursor = (_mapRingCursor + 1) % kMaxMapPts;
+                            _mapIndex.remove(_mapKeys[slot]);
+                            _mapKeys[slot] = key;
+                            _mapPts[slot] = qt;
+                            _mapIndex.insert(key, slot);
+                        }
                         _mapDirty = true;
                     }
                 }
