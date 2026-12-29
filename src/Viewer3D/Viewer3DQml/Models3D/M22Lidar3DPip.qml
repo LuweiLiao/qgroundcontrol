@@ -16,10 +16,14 @@ Item {
     property real topSafeMargin: ScreenTools.defaultFontPixelHeight * 3.5
     property real edgeMargin: ScreenTools.defaultFontPixelWidth * 0.75
 
-    // Public state exposed for FlyView insets / debugging
+    // Public state exposed for FlyView insets / gesture isolation / debugging
     readonly property bool isExpanded: _expanded
     readonly property bool isFullScreen: _expanded && _fullScreen
+    readonly property bool touchActive: _expanded && (_orbitTouchActive || _pinchActive)
     readonly property bool streamOnline: stream.online
+
+    property bool _orbitTouchActive: false
+    property bool _pinchActive: false
 
     readonly property string _expandedKey: "M22Lidar3DPipExpanded"
     readonly property string _fineKey: "M22Lidar3DPipFineQuality"
@@ -190,13 +194,18 @@ Item {
         width: root._fullScreen ? Math.max(200, root.width - 2 * root.edgeMargin) : root._pipWidth
         height: root._fullScreen ? Math.max(200, root.height - root.topSafeMargin - root.edgeMargin) : root._pipHeight
 
-        // Block any leaked clicks/touches from reaching FlyViewMap behind the panel
+        // Block any leaked clicks/touches/pinches from reaching FlyViewMap behind the panel
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.AllButtons
             preventStealing: true
             onPressed: (mouse) => { mouse.accepted = true }
             onWheel: (wheel) => { wheel.accepted = true }
+        }
+
+        PinchHandler {
+            target: null
+            grabPermissions: PointerHandler.TakeOverForbidden
         }
 
         // Lazy-loaded GPU 3D viewport (destroyed cleanly when collapsed)
@@ -363,7 +372,7 @@ Item {
         }
 
         // ---------------------------------------------------------------------
-        // Touch & Mouse orbit + pinch-zoom layer (covers 3D area, between bars)
+        // Touch & Mouse orbit + native PinchHandler zoom (isolated from FlyViewMap)
         // ---------------------------------------------------------------------
         Item {
             id: gestureZone
@@ -372,7 +381,6 @@ Item {
             anchors.top: topBar.bottom
             anchors.bottom: bottomBar.top
 
-            property real _lastPinchDist: 0
             property real _lastX: 0
             property real _lastY: 0
             property bool _orbiting: false
@@ -380,19 +388,16 @@ Item {
             MultiPointTouchArea {
                 anchors.fill: parent
                 minimumTouchPoints: 1
-                maximumTouchPoints: 2
+                maximumTouchPoints: 1
                 mouseEnabled: true
 
                 touchPoints: [
-                    TouchPoint { id: tp1 },
-                    TouchPoint { id: tp2 }
+                    TouchPoint { id: tp1 }
                 ]
 
                 onPressed: (points) => {
-                    if (tp1.pressed && tp2.pressed) {
-                        gestureZone._orbiting = false
-                        gestureZone._lastPinchDist = Math.hypot(tp2.x - tp1.x, tp2.y - tp1.y)
-                    } else if (tp1.pressed) {
+                    root._orbitTouchActive = true
+                    if (tp1.pressed && !lidarPinchHandler.active) {
                         gestureZone._orbiting = true
                         gestureZone._lastX = tp1.x
                         gestureZone._lastY = tp1.y
@@ -400,15 +405,11 @@ Item {
                 }
 
                 onUpdated: (points) => {
-                    if (tp1.pressed && tp2.pressed) {
-                        const d = Math.hypot(tp2.x - tp1.x, tp2.y - tp1.y)
-                        if (gestureZone._lastPinchDist > 8 && d > 8) {
-                            const ratio = gestureZone._lastPinchDist / d
-                            root._camDist = Math.max(0.65, Math.min(35.0, root._camDist * ratio))
-                        }
-                        gestureZone._lastPinchDist = d
+                    if (lidarPinchHandler.active) {
                         gestureZone._orbiting = false
-                    } else if (tp1.pressed) {
+                        return
+                    }
+                    if (tp1.pressed) {
                         if (!gestureZone._orbiting) {
                             gestureZone._orbiting = true
                             gestureZone._lastX = tp1.x
@@ -426,9 +427,35 @@ Item {
                 }
 
                 onReleased: (points) => {
-                    gestureZone._lastPinchDist = 0
-                    if (!tp1.pressed && !tp2.pressed) {
+                    if (!tp1.pressed) {
                         gestureZone._orbiting = false
+                        root._orbitTouchActive = false
+                    }
+                }
+
+                onCanceled: (points) => {
+                    gestureZone._orbiting = false
+                    root._orbitTouchActive = false
+                }
+            }
+
+            // Native QtQuick PinchHandler takes over cleanly from 1-finger MultiPointTouchArea
+            // and forbids FlightMap's underlying PinchHandler from stealing the 2-finger grab.
+            PinchHandler {
+                id: lidarPinchHandler
+                target: null
+                grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.TakeOverForbidden
+
+                onActiveChanged: {
+                    root._pinchActive = active
+                    if (active) {
+                        gestureZone._orbiting = false
+                    }
+                }
+
+                onScaleChanged: (delta) => {
+                    if (delta > 0.01 && isFinite(delta)) {
+                        root._camDist = Math.max(0.65, Math.min(35.0, root._camDist / delta))
                     }
                 }
             }

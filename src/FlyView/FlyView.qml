@@ -80,7 +80,7 @@ Item {
             pipMode:                !_mainWindowIsMap
             toolInsets:             customOverlay.totalToolInsets
             mapName:                "FlightDisplayView"
-            enabled:                !_is3DMode
+            enabled:                !_is3DMode && !_m22Lidar3DPip.isFullScreen && !_m22Lidar3DPip.touchActive
             visible:                !_is3DMode
         }
 
