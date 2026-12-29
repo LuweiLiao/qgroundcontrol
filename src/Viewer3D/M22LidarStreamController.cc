@@ -14,6 +14,7 @@ constexpr uint8_t  kStreamProtoVer  = 1u;
 constexpr uint8_t  kPktPose         = 1u;
 constexpr uint8_t  kPktMapVoxels    = 2u;
 constexpr uint8_t  kPktLiveScan     = 3u;
+constexpr uint8_t  kPktMapDelete    = 4u;
 constexpr float    kPtQuantScaleM   = 0.005f;
 constexpr int      kMaxMapPts       = 60000;
 constexpr int      kMaxScanPts      = 2500;
@@ -404,7 +405,7 @@ void M22LidarStreamController::_onReadyRead()
                     _trajDirty = true;
                 }
             }
-        } else if (hdr.pkt_type == kPktMapVoxels || hdr.pkt_type == kPktLiveScan) {
+        } else if (hdr.pkt_type == kPktMapVoxels || hdr.pkt_type == kPktLiveScan || hdr.pkt_type == kPktMapDelete) {
             const int avail = (payload.size() - static_cast<int>(sizeof(M22CloudHdr))) / static_cast<int>(sizeof(M22Pt6));
             const int cnt = std::min<int>(hdr.count, avail);
             if (cnt <= 0) {
@@ -431,6 +432,28 @@ void M22LidarStreamController::_onReadyRead()
                             _mapKeys[slot] = key;
                             _mapPts[slot] = qt;
                             _mapIndex.insert(key, slot);
+                        }
+                        _mapDirty = true;
+                    }
+                }
+            } else if (hdr.pkt_type == kPktMapDelete) {
+                for (int i = 0; i < cnt; ++i) {
+                    const quint64 key = packPtKey(pts[i].x_q, pts[i].y_q, pts[i].z_q);
+                    auto it = _mapIndex.find(key);
+                    if (it != _mapIndex.end()) {
+                        const int slot = it.value();
+                        const int last = _mapPts.size() - 1;
+                        _mapIndex.erase(it);
+                        if (slot != last) {
+                            const quint64 movedKey = _mapKeys[last];
+                            _mapKeys[slot] = movedKey;
+                            _mapPts[slot] = _mapPts[last];
+                            _mapIndex.insert(movedKey, slot);
+                        }
+                        _mapKeys.removeLast();
+                        _mapPts.removeLast();
+                        if (_mapRingCursor >= _mapPts.size()) {
+                            _mapRingCursor = 0;
                         }
                         _mapDirty = true;
                     }
