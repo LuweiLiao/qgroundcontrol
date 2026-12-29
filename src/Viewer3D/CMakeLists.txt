@@ -36,6 +36,7 @@ set_source_files_properties(Viewer3DQml/Images/city_3d_map_icon.svg PROPERTIES Q
 set_source_files_properties(Viewer3DQml/Models3D/Shaders/earthMaterial.frag PROPERTIES QT_RESOURCE_ALIAS ShaderFragment/earthMaterial.frag)
 set_source_files_properties(Viewer3DQml/Models3D/Shaders/earthMaterial.vert PROPERTIES QT_RESOURCE_ALIAS ShaderVertex/earthMaterial.vert)
 set_source_files_properties(Viewer3DQml/Models3D/Viewer3DModel.qml PROPERTIES QT_RESOURCE_ALIAS Models3D/Viewer3DModel.qml)
+set_source_files_properties(Viewer3DQml/Models3D/m22_airframe_mesh.json PROPERTIES QT_RESOURCE_ALIAS Models3D/m22_airframe_mesh.json)
 
 qt_add_qml_module(Viewer3DModule
     URI QGroundControl.Viewer3D
@@ -48,10 +49,17 @@ qt_add_qml_module(Viewer3DModule
         Viewer3DGeoCoordinateType.h
         Viewer3DInstancing.cc
         Viewer3DInstancing.h
+        M22AirframeGeometry.cc
+        M22AirframeGeometry.h
+        M22LidarPointGeometry.cc
+        M22LidarPointGeometry.h
+        M22LidarStreamController.cc
+        M22LidarStreamController.h
     QML_FILES
         Viewer3DQml/Models3D/CameraLightModel.qml
         Viewer3DQml/Models3D/Viewer3DCameraControls.qml
         Viewer3DQml/Models3D/Viewer3DModel.qml
+        Viewer3DQml/Models3D/M22Lidar3DPip.qml
         Viewer3DQml/Models3D/Viewer3DScaleBar.qml
         Viewer3DQml/Drones/DronePart.qml
         Viewer3DQml/Drones/AnimatedPropeller.qml
@@ -62,6 +70,7 @@ qt_add_qml_module(Viewer3DModule
         Viewer3DQml/Images/city_3d_map_icon.svg
         Viewer3DQml/Models3D/Shaders/earthMaterial.frag
         Viewer3DQml/Models3D/Shaders/earthMaterial.vert
+        Viewer3DQml/Models3D/m22_airframe_mesh.json
         Viewer3DQml/Drones/Djif450/DroneModel_arm_1/node.mesh
         Viewer3DQml/Drones/Djif450/DroneModel_arm_2/node.mesh
         Viewer3DQml/Drones/Djif450/DroneModel_arm_3/node.mesh
@@ -93,6 +102,7 @@ target_link_libraries(Viewer3DModule
         Qt6::Positioning
         Qt6::Qml
         Qt6::QmlIntegration
+        Qt6::Network
         Qt6::Quick3D
 )
 

@@ -105,6 +105,15 @@ Item {
             property real bottomEdgeLeftInset: visible ? height + anchors.margins : 0
         }
 
+        M22Lidar3DPip {
+            id:                     _m22Lidar3DPip
+            vehicle:                _activeVehicle
+            cameraPipItem:          _pipView
+            topSafeMargin:          toolbar.height + _toolsMargin
+            edgeMargin:             _toolsMargin
+            visible:                !QGroundControl.videoManager.fullScreen && !_is3DMode
+        }
+
         FlyViewWidgetLayer {
             id:                     widgetLayer
             anchors.top:            parent.top
