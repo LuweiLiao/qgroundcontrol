@@ -899,6 +899,23 @@ void M22FactGroupTest::_contactStateAndSurfaceCurvature()
     QCOMPARE(group->surfaceClassText(), QStringLiteral("边缘/台阶"));
     QCOMPARE(group->alignDeltaText(), QStringLiteral("—"));
     QCOMPARE(group->curvatureText(), QStringLiteral("—"));
+
+    // Native proprietary m22.xml #52202 M22_CONTACT_STATUS atomic decode
+    mavlink_message_t nativeMsg{};
+    mavlink_msg_m22_contact_status_pack(
+        tri.id(), MAV_COMP_ID_AUTOPILOT1, &nativeMsg,
+        2000, M22_CONTACT_STATE_CONTACT, M22_CONTACT_SUBSTATE_CONTACT,
+        M22_SURFACE_CLASS_CYLINDER,
+        M22_SURFACE_FLAG_VALID | M22_SURFACE_FLAG_STABLE | M22_SURFACE_FLAG_CURV_VALID,
+        1.85f, 1.80f, -30.0f, -30.0f, -0.4f, 0.3f, 0.35f, -30.0f, 60.0f,
+        6.6667f, 0.0f, 0.12f, 0.22f, 0.008f);
+    group->handleMessage(&tri, nativeMsg);
+    QVERIFY(group->nativeContactProtocol());
+    QCOMPARE(group->contactStateText(), QStringLiteral("接触锁姿"));
+    QCOMPARE(group->surfaceClassText(), QStringLiteral("管道"));
+    QCOMPARE(group->curvatureText(), QStringLiteral("6.67/m R15cm"));
+    QCOMPARE(group->surfaceAngleText(), QStringLiteral("60.0°(俯)"));
+    QCOMPARE(group->distanceText(), QStringLiteral("0.12m"));
 }
 
 UT_REGISTER_TEST(M22FactGroupTest, TestLabel::Integration, TestLabel::Vehicle)
