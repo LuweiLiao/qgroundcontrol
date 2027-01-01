@@ -12,6 +12,8 @@
 namespace {
 constexpr qint64 staleMs = 2000;
 constexpr qint64 forceStaleMs = 1000;  // Five missed samples at 5 Hz.
+constexpr qint64 contactStaleMs = 1500;
+constexpr qint64 surfaceStaleMs = 2500;  // Five missed samples at 2 Hz.
 constexpr qint64 reportMs = 3000;
 constexpr double reportThreshold = 0.5;
 
@@ -44,12 +46,25 @@ void labelOption(Fact* fact, int value, const QString& label)
 
 M22FactGroup::M22FactGroup(Vehicle* vehicle) : FactGroup(0, vehicle), _vehicle(vehicle)
 {
-    for (auto* fact : {&_pitOff, &_pitTrue, &_rtzCh, &_forceN, &_frcRaw, &_cntFdes}) {
+    for (auto* fact : {&_pitOff, &_pitTrue, &_rtzCh, &_forceN, &_frcRaw, &_cntFdes, &_cntSt, &_cntSub,
+                       &_alnCls, &_alnDp, &_alnDy, &_alnSig, &_alnRp, &_alnAng, &_alnK1, &_alnK2, &_alnDpl, &_alnLat}) {
         _addFact(fact);
         fact->setRawValue(qQNaN());
     }
     for (auto* fact : {&_forceN, &_frcRaw, &_cntFdes}) {
         fact->metaData()->setRawUnits(QStringLiteral("N"));
+        fact->metaData()->setDecimalPlaces(2);
+    }
+    for (auto* fact : {&_alnDp, &_alnDy, &_alnSig, &_alnAng}) {
+        fact->metaData()->setRawUnits(QStringLiteral("deg"));
+        fact->metaData()->setDecimalPlaces(1);
+    }
+    for (auto* fact : {&_alnK1, &_alnK2}) {
+        fact->metaData()->setRawUnits(QStringLiteral("1/m"));
+        fact->metaData()->setDecimalPlaces(2);
+    }
+    for (auto* fact : {&_alnRp, &_alnDpl, &_alnLat}) {
+        fact->metaData()->setRawUnits(QStringLiteral("m"));
         fact->metaData()->setDecimalPlaces(2);
     }
     _clock.start();
@@ -211,6 +226,90 @@ void M22FactGroup::handleMessage(Vehicle* vehicle, const mavlink_message_t& mess
         fact.setRawValue(valid ? data.value : qQNaN());
         return;
     }
+    if (_recognized && (key == "CntSt" || key == "CntSub")) {
+        const bool linkOk = !_vehicle->vehicleLinkManager()->communicationLost();
+        const bool valid = std::isfinite(data.value) && linkOk && contactMode() && data.value >= 0.0f;
+        const auto now = _clock.elapsed();
+        if (key == "CntSt") {
+            _cntStAt = valid ? now : -1;
+            _cntSt.setRawValue(valid ? data.value : qQNaN());
+            if (!valid) {
+                _cntSubAt = -1;
+                _cntSub.setRawValue(qQNaN());
+            }
+        } else {
+            _cntSubAt = valid ? now : -1;
+            _cntSub.setRawValue(valid ? data.value : qQNaN());
+        }
+        emit stateChanged();
+        return;
+    }
+    if (_recognized && (key == "AlnCls" || key == "AlnDP" || key == "AlnDY" || key == "AlnSig" ||
+                        key == "AlnRp" || key == "AlnAng" || key == "AlnK1" || key == "AlnK2" ||
+                        key == "AlnDpl" || key == "AlnLat")) {
+        const bool linkOk = !_vehicle->vehicleLinkManager()->communicationLost();
+        const auto now = _clock.elapsed();
+        if (!linkOk || !std::isfinite(data.value)) {
+            return;
+        }
+        if (key == "AlnCls") {
+            const int cls = qRound(data.value);
+            if (cls < 0) {
+                _alnClsAt = _alnDeltaAt = _alnMetaAt = _alnCurvAt = _alnDplAt = _alnLatAt = -1;
+                for (auto* f : {&_alnCls, &_alnDp, &_alnDy, &_alnSig, &_alnRp, &_alnAng, &_alnK1, &_alnK2, &_alnDpl, &_alnLat}) {
+                    f->setRawValue(qQNaN());
+                }
+            } else {
+                _alnClsAt = now;
+                _alnCls.setRawValue(cls);
+                const bool geomValid = (cls == 1 || cls == 2 || cls == 4);
+                if (!geomValid) {
+                    // Fail-closed HUD: clear alignment deltas/angle/curvature immediately on EDGE/CLUTTER/NONE
+                    _alnDeltaAt = -1;
+                    _alnDp.setRawValue(qQNaN());
+                    _alnDy.setRawValue(qQNaN());
+                    _alnAng.setRawValue(qQNaN());
+                    _alnCurvAt = -1;
+                    _alnK1.setRawValue(qQNaN());
+                    _alnK2.setRawValue(qQNaN());
+                    _alnLatAt = -1;
+                    _alnLat.setRawValue(qQNaN());
+                }
+            }
+            emit stateChanged();
+            return;
+        }
+        if (key == "AlnDP") {
+            _alnDp.setRawValue(data.value);
+            _alnDeltaAt = now;
+        } else if (key == "AlnDY") {
+            _alnDy.setRawValue(data.value);
+            _alnDeltaAt = now;
+        } else if (key == "AlnSig") {
+            _alnSig.setRawValue(data.value);
+            _alnMetaAt = now;
+        } else if (key == "AlnRp") {
+            _alnRp.setRawValue(data.value);
+            _alnMetaAt = now;
+        } else if (key == "AlnAng") {
+            _alnAng.setRawValue(data.value);
+            _alnDeltaAt = now;
+        } else if (key == "AlnK1") {
+            _alnK1.setRawValue(data.value);
+            _alnCurvAt = now;
+        } else if (key == "AlnK2") {
+            _alnK2.setRawValue(data.value);
+            _alnCurvAt = now;
+        } else if (key == "AlnDpl") {
+            _alnDpl.setRawValue(data.value);
+            _alnDplAt = now;
+        } else if (key == "AlnLat") {
+            _alnLat.setRawValue(data.value);
+            _alnLatAt = now;
+        }
+        emit stateChanged();
+        return;
+    }
     if (!std::isfinite(data.value)) {
         return;
     }
@@ -247,11 +346,280 @@ void M22FactGroup::_expireForces(qint64 now)
         _fdesAt = -1;
         _cntFdes.setRawValue(qQNaN());
     }
+    if (_cntStAt >= 0 && (!online || !contactMode() || now - _cntStAt >= contactStaleMs)) {
+        _cntStAt = -1;
+        _cntSt.setRawValue(qQNaN());
+    }
+    if (_cntSubAt >= 0 && (!online || !contactMode() || now - _cntSubAt >= contactStaleMs)) {
+        _cntSubAt = -1;
+        _cntSub.setRawValue(qQNaN());
+    }
+}
+
+void M22FactGroup::_expireSurface(qint64 now)
+{
+    const bool online = _recognized && !_vehicle->vehicleLinkManager()->communicationLost();
+    if (_alnClsAt >= 0 && (!online || now - _alnClsAt >= surfaceStaleMs)) {
+        _alnClsAt = -1;
+        _alnCls.setRawValue(qQNaN());
+    }
+    if (_alnDeltaAt >= 0 && (!online || now - _alnDeltaAt >= surfaceStaleMs)) {
+        _alnDeltaAt = -1;
+        _alnDp.setRawValue(qQNaN());
+        _alnDy.setRawValue(qQNaN());
+        _alnAng.setRawValue(qQNaN());
+    }
+    if (_alnMetaAt >= 0 && (!online || now - _alnMetaAt >= surfaceStaleMs)) {
+        _alnMetaAt = -1;
+        _alnSig.setRawValue(qQNaN());
+        _alnRp.setRawValue(qQNaN());
+    }
+    if (_alnCurvAt >= 0 && (!online || now - _alnCurvAt >= surfaceStaleMs)) {
+        _alnCurvAt = -1;
+        _alnK1.setRawValue(qQNaN());
+        _alnK2.setRawValue(qQNaN());
+    }
+    if (_alnDplAt >= 0 && (!online || now - _alnDplAt >= surfaceStaleMs)) {
+        _alnDplAt = -1;
+        _alnDpl.setRawValue(qQNaN());
+    }
+    if (_alnLatAt >= 0 && (!online || now - _alnLatAt >= surfaceStaleMs)) {
+        _alnLatAt = -1;
+        _alnLat.setRawValue(qQNaN());
+    }
+}
+
+bool M22FactGroup::_freshWithin(qint64 time, qint64 limitMs) const
+{
+    return time >= 0 && _clock.elapsed() - time < limitMs;
 }
 
 bool M22FactGroup::_fresh(qint64 time) const
 {
-    return time >= 0 && _clock.elapsed() - time < staleMs;
+    return _freshWithin(time, staleMs);
+}
+
+QString M22FactGroup::contactStateText() const
+{
+    if (!contactMode()) {
+        return tr("未激活");
+    }
+    const bool stOk = _freshWithin(_cntStAt, contactStaleMs) && std::isfinite(_cntSt.rawValue().toDouble());
+    const int st = stOk ? qRound(_cntSt.rawValue().toDouble()) : -1;
+    if (st == 4) {
+        return tr("传感故障");
+    }
+    if (st == 3) {
+        return tr("失接触锁");
+    }
+    const bool subOk = _freshWithin(_cntSubAt, contactStaleMs) && std::isfinite(_cntSub.rawValue().toDouble());
+    if (subOk) {
+        switch (qRound(_cntSub.rawValue().toDouble())) {
+            case 0: return tr("待命");
+            case 1: return tr("粗进给");
+            case 2: return tr("自动对正");
+            case 3: return tr("精进给");
+            case 4: return tr("冻姿贴靠");
+            case 5: return tr("接触锁姿");
+            case 6: return tr("脱离中");
+            case 7: return tr("安全保持");
+            default: break;
+        }
+    }
+    switch (st) {
+        case 0: return tr("接近");
+        case 1: return tr("接触锁姿");
+        case 2: return tr("脱离中");
+        default: return tr("待命");
+    }
+}
+
+int M22FactGroup::contactStateLevel() const
+{
+    if (!contactMode()) {
+        return 0;
+    }
+    const bool stOk = _freshWithin(_cntStAt, contactStaleMs) && std::isfinite(_cntSt.rawValue().toDouble());
+    const int st = stOk ? qRound(_cntSt.rawValue().toDouble()) : -1;
+    if (st == 4) {
+        return 4;  // red: fault
+    }
+    if (st == 3) {
+        return 3;  // orange: lost hold
+    }
+    const bool subOk = _freshWithin(_cntSubAt, contactStaleMs) && std::isfinite(_cntSub.rawValue().toDouble());
+    if (subOk) {
+        switch (qRound(_cntSub.rawValue().toDouble())) {
+            case 0: return 0;  // standby
+            case 1:
+            case 2:
+            case 3:
+            case 4: return 1;  // blue/cyan: active approach/align/dock
+            case 5: return 2;  // green: locked in contact
+            case 6:
+            case 7: return 3;  // orange: detaching/hold
+            default: break;
+        }
+    }
+    if (st == 1) return 2;
+    if (st == 2) return 3;
+    if (st == 0) return 1;
+    return 0;
+}
+
+bool M22FactGroup::surfaceFresh() const
+{
+    return _recognized && _freshWithin(_alnClsAt, surfaceStaleMs) && std::isfinite(_alnCls.rawValue().toDouble()) &&
+           qRound(_alnCls.rawValue().toDouble()) >= 0;
+}
+
+int M22FactGroup::surfaceClassCode() const
+{
+    return surfaceFresh() ? qRound(_alnCls.rawValue().toDouble()) : -1;
+}
+
+bool M22FactGroup::surfaceValid() const
+{
+    const int cls = surfaceClassCode();
+    return cls == 1 || cls == 2 || cls == 4;
+}
+
+bool M22FactGroup::surfaceAligned() const
+{
+    if (!surfaceValid() || !_freshWithin(_alnDeltaAt, surfaceStaleMs)) {
+        return false;
+    }
+    const double dp = _alnDp.rawValue().toDouble();
+    const double dy = _alnDy.rawValue().toDouble();
+    return std::isfinite(dp) && std::isfinite(dy) && std::hypot(dp, dy) <= 1.5;
+}
+
+QString M22FactGroup::surfaceClassText() const
+{
+    switch (surfaceClassCode()) {
+        case 1: return tr("大平面");
+        case 2: return tr("小平面");
+        case 3: return tr("边缘/台阶");
+        case 4: return tr("管道");
+        case 5: return tr("杂物");
+        case 0: return tr("无目标");
+        default: return tr("无信号");
+    }
+}
+
+int M22FactGroup::surfaceSeverity() const
+{
+    const int cls = surfaceClassCode();
+    if (cls < 0 || cls == 0 || cls == 5) return 0;
+    if (cls == 3) return 3;  // warning orange for edge/step
+    return surfaceAligned() ? 1 : 2;  // 1=green aligned, 2=cyan valid target
+}
+
+QString M22FactGroup::curvatureText() const
+{
+    if (!surfaceValid()) {
+        return QStringLiteral("—");
+    }
+    if (_freshWithin(_alnCurvAt, surfaceStaleMs)) {
+        const double k1 = _alnK1.rawValue().toDouble();
+        if (std::isfinite(k1)) {
+            if (std::abs(k1) < 0.15) {
+                return QStringLiteral("0.00/m");
+            }
+            const double r = 1.0 / std::abs(k1);
+            if (r < 1.0) {
+                return QStringLiteral("%1/m R%2cm").arg(k1, 0, 'f', 2).arg(qRound(r * 100.0));
+            }
+            return QStringLiteral("%1/m R%2m").arg(k1, 0, 'f', 2).arg(r, 0, 'f', 1);
+        }
+    }
+    const int cls = surfaceClassCode();
+    return (cls == 1 || cls == 2) ? QStringLiteral("0.00/m") : QStringLiteral("—");
+}
+
+QString M22FactGroup::curvatureRadiusText() const
+{
+    if (!surfaceValid()) {
+        return QStringLiteral("—");
+    }
+    if (_freshWithin(_alnCurvAt, surfaceStaleMs)) {
+        const double k1 = _alnK1.rawValue().toDouble();
+        if (std::isfinite(k1)) {
+            if (std::abs(k1) < 0.15) {
+                return tr("∞（平面）");
+            }
+            const double r = 1.0 / std::abs(k1);
+            if (r < 1.0) {
+                return QStringLiteral("%1 cm (%2 m)").arg(r * 100.0, 0, 'f', 1).arg(r, 0, 'f', 3);
+            }
+            return QStringLiteral("%1 m").arg(r, 0, 'f', 2);
+        }
+    }
+    const int cls = surfaceClassCode();
+    return (cls == 1 || cls == 2) ? tr("∞（平面）") : QStringLiteral("—");
+}
+
+double M22FactGroup::surfaceHorizAngle() const
+{
+    if (!surfaceValid() || !_freshWithin(_alnDeltaAt, surfaceStaleMs)) {
+        return qQNaN();
+    }
+    const double ang = _alnAng.rawValue().toDouble();
+    if (!std::isfinite(ang)) {
+        return qQNaN();
+    }
+    return qBound(0.0, 90.0 - std::abs(ang), 90.0);
+}
+
+QString M22FactGroup::surfaceAngleText() const
+{
+    if (!surfaceValid() || !_freshWithin(_alnDeltaAt, surfaceStaleMs)) {
+        return QStringLiteral("—");
+    }
+    const double ang = _alnAng.rawValue().toDouble();
+    if (!std::isfinite(ang)) {
+        return QStringLiteral("—");
+    }
+    const double horiz = qBound(0.0, 90.0 - std::abs(ang), 90.0);
+    if (std::abs(ang) <= 5.0) {
+        return tr("%1°(竖)").arg(horiz, 0, 'f', 1);
+    }
+    if (ang >= 85.0) {
+        return tr("%1°(顶)").arg(horiz, 0, 'f', 1);
+    }
+    if (ang <= -85.0) {
+        return tr("%1°(底)").arg(horiz, 0, 'f', 1);
+    }
+    return ang > 0.0 ? tr("%1°(仰)").arg(horiz, 0, 'f', 1) : tr("%1°(俯)").arg(horiz, 0, 'f', 1);
+}
+
+QString M22FactGroup::alignDeltaText() const
+{
+    if (!surfaceValid() || !_freshWithin(_alnDeltaAt, surfaceStaleMs)) {
+        return QStringLiteral("—");
+    }
+    const double dp = _alnDp.rawValue().toDouble();
+    const double dy = _alnDy.rawValue().toDouble();
+    if (!std::isfinite(dp) || !std::isfinite(dy)) {
+        return QStringLiteral("—");
+    }
+    auto fmtSigned = [](double v) {
+        if (std::abs(v) < 0.05) return QStringLiteral("0.0°");
+        return QStringLiteral("%1%2°").arg(v > 0.0 ? QStringLiteral("+") : QStringLiteral("")).arg(v, 0, 'f', 1);
+    };
+    return QStringLiteral("%1/%2").arg(fmtSigned(dp), fmtSigned(dy));
+}
+
+QString M22FactGroup::distanceText() const
+{
+    if (!surfaceFresh() || !_freshWithin(_alnDplAt, surfaceStaleMs)) {
+        return QStringLiteral("—");
+    }
+    const double d = _alnDpl.rawValue().toDouble();
+    if (!std::isfinite(d) || std::abs(d) > 20.0) {
+        return QStringLiteral("—");
+    }
+    return QStringLiteral("%1m").arg(d, 0, 'f', 2);
 }
 
 double M22FactGroup::maxAngle() const
@@ -363,6 +731,7 @@ void M22FactGroup::_tick()
 {
     const auto now = _clock.elapsed();
     _expireForces(now);
+    _expireSurface(now);
     _calibration.tick(now);
     _lidarCalibration.tick(now);
     _navStatus.tick(now);

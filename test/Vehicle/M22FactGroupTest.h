@@ -25,4 +25,5 @@ private slots:
     void _lidarCalibrationHardening();
     void _lio2ParameterLabels();
     void _statusTextLocalizationAndNavEvents();
+    void _contactStateAndSurfaceCurvature();
 };

@@ -844,4 +844,61 @@ void M22FactGroupTest::_statusTextLocalizationAndNavEvents()
     QCOMPARE(nav->lioFaultText(), QStringLiteral("定位跳变锁死（已停发）"));
 }
 
+void M22FactGroupTest::_contactStateAndSurfaceCurvature()
+{
+    QVERIFY(_vehicle && _mockLink);
+    Vehicle tri(_mockLink, _vehicle->id() + 1, MAV_COMP_ID_AUTOPILOT1, MAV_AUTOPILOT_ARDUPILOTMEGA, MAV_TYPE_TRICOPTER);
+    const auto close = qScopeGuard([&tri]() { tri.closeVehicle(); });
+    auto* group = qobject_cast<M22FactGroup*>(tri.factGroups().value(QStringLiteral("m22")));
+    QVERIFY(group);
+    group->_recognized = true;
+    // Enter Mode 30 TiltContact
+    mavlink_message_t hb{};
+    mavlink_msg_heartbeat_pack(tri.id(), MAV_COMP_ID_AUTOPILOT1, &hb, MAV_TYPE_TRICOPTER, MAV_AUTOPILOT_ARDUPILOTMEGA,
+                               MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, M22FactGroup::tiltContactMode, MAV_STATE_ACTIVE);
+    tri._mavlinkMessageReceived(hb);
+    QVERIFY(group->contactMode());
+
+    auto sendF = [&](const char* name, float val) {
+        mavlink_message_t msg{};
+        mavlink_msg_named_value_float_pack(tri.id(), MAV_COMP_ID_AUTOPILOT1, &msg, 1000, name, val);
+        group->handleMessage(&tri, msg);
+    };
+
+    // Contact states & sub-states
+    sendF("CntSt", 0.0f);
+    sendF("CntSub", 0.0f);
+    QCOMPARE(group->contactStateText(), QStringLiteral("待命"));
+    QCOMPARE(group->contactStateLevel(), 0);
+    sendF("CntSub", 2.0f);
+    QCOMPARE(group->contactStateText(), QStringLiteral("自动对正"));
+    QCOMPARE(group->contactStateLevel(), 1);
+    sendF("CntSt", 1.0f);
+    sendF("CntSub", 5.0f);
+    QCOMPARE(group->contactStateText(), QStringLiteral("接触锁姿"));
+    QCOMPARE(group->contactStateLevel(), 2);
+
+    // Pipe curvature & angle
+    sendF("AlnCls", 4.0f);
+    sendF("AlnK1", 6.67f);
+    sendF("AlnK2", 0.02f);
+    sendF("AlnAng", -50.0f);
+    sendF("AlnDP", -0.8f);
+    sendF("AlnDY", 0.6f);
+    sendF("AlnDpl", 0.45f);
+    QVERIFY(group->surfaceValid());
+    QVERIFY(group->surfaceAligned());
+    QCOMPARE(group->surfaceClassText(), QStringLiteral("管道"));
+    QCOMPARE(group->curvatureText(), QStringLiteral("6.67/m R15cm"));
+    QCOMPARE(group->surfaceAngleText(), QStringLiteral("40.0°(俯)"));
+    QCOMPARE(group->distanceText(), QStringLiteral("0.45m"));
+
+    // Fail-closed clear on EDGE
+    sendF("AlnCls", 3.0f);
+    QVERIFY(!group->surfaceValid());
+    QCOMPARE(group->surfaceClassText(), QStringLiteral("边缘/台阶"));
+    QCOMPARE(group->alignDeltaText(), QStringLiteral("—"));
+    QCOMPARE(group->curvatureText(), QStringLiteral("—"));
+}
+
 UT_REGISTER_TEST(M22FactGroupTest, TestLabel::Integration, TestLabel::Vehicle)

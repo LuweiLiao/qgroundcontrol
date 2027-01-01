@@ -24,7 +24,33 @@ class M22FactGroup final : public FactGroup
     Q_PROPERTY(M22LidarCalibration* lidarCalibration READ lidarCalibration CONSTANT)
     Q_PROPERTY(M22NavStatus* navStatus READ navStatus CONSTANT)
     Q_PROPERTY(Fact* cntFdes READ cntFdes CONSTANT)
+    Q_PROPERTY(Fact* cntSt READ cntSt CONSTANT)
+    Q_PROPERTY(Fact* cntSub READ cntSub CONSTANT)
+    Q_PROPERTY(Fact* alnCls READ alnCls CONSTANT)
+    Q_PROPERTY(Fact* alnDp READ alnDp CONSTANT)
+    Q_PROPERTY(Fact* alnDy READ alnDy CONSTANT)
+    Q_PROPERTY(Fact* alnSig READ alnSig CONSTANT)
+    Q_PROPERTY(Fact* alnRp READ alnRp CONSTANT)
+    Q_PROPERTY(Fact* alnAng READ alnAng CONSTANT)
+    Q_PROPERTY(Fact* alnK1 READ alnK1 CONSTANT)
+    Q_PROPERTY(Fact* alnK2 READ alnK2 CONSTANT)
+    Q_PROPERTY(Fact* alnDpl READ alnDpl CONSTANT)
+    Q_PROPERTY(Fact* alnLat READ alnLat CONSTANT)
     Q_PROPERTY(bool contactMode READ contactMode NOTIFY stateChanged)
+    Q_PROPERTY(QString contactStateText READ contactStateText NOTIFY stateChanged)
+    Q_PROPERTY(int contactStateLevel READ contactStateLevel NOTIFY stateChanged)
+    Q_PROPERTY(bool surfaceFresh READ surfaceFresh NOTIFY stateChanged)
+    Q_PROPERTY(bool surfaceValid READ surfaceValid NOTIFY stateChanged)
+    Q_PROPERTY(bool surfaceAligned READ surfaceAligned NOTIFY stateChanged)
+    Q_PROPERTY(int surfaceClassCode READ surfaceClassCode NOTIFY stateChanged)
+    Q_PROPERTY(QString surfaceClassText READ surfaceClassText NOTIFY stateChanged)
+    Q_PROPERTY(int surfaceSeverity READ surfaceSeverity NOTIFY stateChanged)
+    Q_PROPERTY(QString curvatureText READ curvatureText NOTIFY stateChanged)
+    Q_PROPERTY(QString curvatureRadiusText READ curvatureRadiusText NOTIFY stateChanged)
+    Q_PROPERTY(double surfaceHorizAngle READ surfaceHorizAngle NOTIFY stateChanged)
+    Q_PROPERTY(QString surfaceAngleText READ surfaceAngleText NOTIFY stateChanged)
+    Q_PROPERTY(QString alignDeltaText READ alignDeltaText NOTIFY stateChanged)
+    Q_PROPERTY(QString distanceText READ distanceText NOTIFY stateChanged)
     Q_PROPERTY(int pitchChannel READ pitchChannel NOTIFY stateChanged)
     Q_PROPERTY(int returnChannel READ returnChannel NOTIFY stateChanged)
     Q_PROPERTY(QVariant stickCentered READ stickCentered NOTIFY stateChanged)
@@ -62,8 +88,34 @@ public:
     M22NavStatus* navStatus() { return &_navStatus; }
 
     Fact* cntFdes() { return &_cntFdes; }
+    Fact* cntSt() { return &_cntSt; }
+    Fact* cntSub() { return &_cntSub; }
+    Fact* alnCls() { return &_alnCls; }
+    Fact* alnDp() { return &_alnDp; }
+    Fact* alnDy() { return &_alnDy; }
+    Fact* alnSig() { return &_alnSig; }
+    Fact* alnRp() { return &_alnRp; }
+    Fact* alnAng() { return &_alnAng; }
+    Fact* alnK1() { return &_alnK1; }
+    Fact* alnK2() { return &_alnK2; }
+    Fact* alnDpl() { return &_alnDpl; }
+    Fact* alnLat() { return &_alnLat; }
 
     bool contactMode() const;
+    QString contactStateText() const;
+    int contactStateLevel() const;
+    bool surfaceFresh() const;
+    bool surfaceValid() const;
+    bool surfaceAligned() const;
+    int surfaceClassCode() const;
+    QString surfaceClassText() const;
+    int surfaceSeverity() const;
+    QString curvatureText() const;
+    QString curvatureRadiusText() const;
+    double surfaceHorizAngle() const;
+    QString surfaceAngleText() const;
+    QString alignDeltaText() const;
+    QString distanceText() const;
 
     int pitchChannel() const { return _pitchChannel; }
 
@@ -89,6 +141,8 @@ private:
     void _parametersReady(bool ready);
     void _tick();
     void _expireForces(qint64 now);
+    void _expireSurface(qint64 now);
+    bool _freshWithin(qint64 time, qint64 limitMs) const;
     int _radioPwm(int channel) const;
     QString _controlBlock() const;
     double _parameter(const QString& key) const;
@@ -102,10 +156,24 @@ private:
     Fact _forceN{0, QStringLiteral("forceN"), FactMetaData::valueTypeDouble};
     Fact _frcRaw{0, QStringLiteral("frcRaw"), FactMetaData::valueTypeDouble};
     Fact _cntFdes{0, QStringLiteral("cntFdes"), FactMetaData::valueTypeDouble};
+    Fact _cntSt{0, QStringLiteral("cntSt"), FactMetaData::valueTypeDouble};
+    Fact _cntSub{0, QStringLiteral("cntSub"), FactMetaData::valueTypeDouble};
+    Fact _alnCls{0, QStringLiteral("alnCls"), FactMetaData::valueTypeDouble};
+    Fact _alnDp{0, QStringLiteral("alnDp"), FactMetaData::valueTypeDouble};
+    Fact _alnDy{0, QStringLiteral("alnDy"), FactMetaData::valueTypeDouble};
+    Fact _alnSig{0, QStringLiteral("alnSig"), FactMetaData::valueTypeDouble};
+    Fact _alnRp{0, QStringLiteral("alnRp"), FactMetaData::valueTypeDouble};
+    Fact _alnAng{0, QStringLiteral("alnAng"), FactMetaData::valueTypeDouble};
+    Fact _alnK1{0, QStringLiteral("alnK1"), FactMetaData::valueTypeDouble};
+    Fact _alnK2{0, QStringLiteral("alnK2"), FactMetaData::valueTypeDouble};
+    Fact _alnDpl{0, QStringLiteral("alnDpl"), FactMetaData::valueTypeDouble};
+    Fact _alnLat{0, QStringLiteral("alnLat"), FactMetaData::valueTypeDouble};
     QElapsedTimer _clock;
     QTimer _timer;
     qint64 _offAt = -1, _trueAt = -1, _rtzAt = -1, _rcAt = -1;
     qint64 _forceAt = -1, _rawAt = -1, _fdesAt = -1;
+    qint64 _cntStAt = -1, _cntSubAt = -1;
+    qint64 _alnClsAt = -1, _alnDeltaAt = -1, _alnMetaAt = -1, _alnCurvAt = -1, _alnDplAt = -1, _alnLatAt = -1;
     qint64 _lastReport = -3000, _deadline = 0, _settledAt = -1;
     bool _recognized = false;
     bool _announce = true;
