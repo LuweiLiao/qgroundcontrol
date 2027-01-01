@@ -144,6 +144,7 @@ private:
     void _tick();
     void _expireForces(qint64 now);
     void _expireSurface(qint64 now);
+    void _clearNativeOnFallback(qint64 now);
     bool _freshWithin(qint64 time, qint64 limitMs) const;
     int _radioPwm(int channel) const;
     QString _controlBlock() const;
@@ -175,7 +176,14 @@ private:
     qint64 _offAt = -1, _trueAt = -1, _rtzAt = -1, _rcAt = -1;
     qint64 _forceAt = -1, _rawAt = -1, _fdesAt = -1;
     qint64 _cntStAt = -1, _cntSubAt = -1, _nativeStatusAt = -1;
-    qint64 _alnClsAt = -1, _alnDeltaAt = -1, _alnMetaAt = -1, _alnCurvAt = -1, _alnDplAt = -1, _alnLatAt = -1;
+    qint64 _alnClsAt = -1, _alnDpAt = -1, _alnDyAt = -1, _alnSigAt = -1, _alnRpAt = -1;
+    qint64 _alnAngAt = -1, _alnHorizAt = -1, _alnK1At = -1, _alnK2At = -1, _alnDplAt = -1, _alnLatAt = -1;
+    double _alnHorizDeg = qQNaN();
+    bool _alnValid = false;
+    int _lastAlnCls = -1;
+    bool _contactSeenInMode = false;
+    bool _contactSubSeenInMode = false;
+    bool _contactPlanInactive = false;
     qint64 _lastReport = -3000, _deadline = 0, _settledAt = -1;
     bool _recognized = false;
     bool _announce = true;

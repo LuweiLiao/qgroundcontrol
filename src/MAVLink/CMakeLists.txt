@@ -46,39 +46,49 @@ CPMAddPackage(
 
 qgc_require_cpm_added(mavlink)
 
-# Sync proprietary M22 MAVLink dialect (IDs 52200-52299) into mavlink XML definitions
+# Sync proprietary M22 MAVLink dialect (IDs 52200-52299) into mavlink XML definitions.
+# configure_file registers src/MAVLink/m22.xml as a CMake configure dependency so incremental
+# `cmake --build` automatically re-syncs and regenerates headers whenever m22.xml changes (W3-04).
 set(_M22_XML_SRC "${CMAKE_CURRENT_SOURCE_DIR}/m22.xml")
 set(_M22_XML_DST "${mavlink_SOURCE_DIR}/message_definitions/v1.0/m22.xml")
 set(_M22_APM_XML "${mavlink_SOURCE_DIR}/message_definitions/v1.0/ardupilotmega.xml")
 set(_M22_DIALECT_XML "${mavlink_SOURCE_DIR}/message_definitions/v1.0/${QGC_MAVLINK_DIALECT}.xml")
-if (EXISTS "${_M22_XML_SRC}")
-    set(_M22_XML_CHANGED FALSE)
-    if (NOT EXISTS "${_M22_XML_DST}")
-        set(_M22_XML_CHANGED TRUE)
-    else()
-        file(SHA256 "${_M22_XML_SRC}" _M22_SRC_HASH)
-        file(SHA256 "${_M22_XML_DST}" _M22_DST_HASH)
-        if (NOT _M22_SRC_HASH STREQUAL _M22_DST_HASH)
-            set(_M22_XML_CHANGED TRUE)
-        endif()
+set(_M22_STAMP_FILE "${CMAKE_CURRENT_BINARY_DIR}/m22_xml.sha256")
+if (NOT EXISTS "${_M22_XML_SRC}")
+    message(FATAL_ERROR "M22 proprietary MAVLink XML missing: ${_M22_XML_SRC}")
+endif()
+file(SHA256 "${_M22_XML_SRC}" _M22_SRC_HASH)
+set(_M22_PREV_HASH "")
+if (EXISTS "${_M22_STAMP_FILE}")
+    file(READ "${_M22_STAMP_FILE}" _M22_PREV_HASH)
+    string(STRIP "${_M22_PREV_HASH}" _M22_PREV_HASH)
+endif()
+set(_M22_XML_CHANGED FALSE)
+if (NOT EXISTS "${_M22_XML_DST}" OR NOT _M22_SRC_HASH STREQUAL _M22_PREV_HASH)
+    set(_M22_XML_CHANGED TRUE)
+endif()
+configure_file("${_M22_XML_SRC}" "${_M22_XML_DST}" COPYONLY)
+if (NOT EXISTS "${_M22_APM_XML}")
+    message(FATAL_ERROR "M22 MAVLink injection failed: missing ${_M22_APM_XML}")
+endif()
+file(READ "${_M22_APM_XML}" _M22_APM_CONTENT)
+string(FIND "${_M22_APM_CONTENT}" "<include>m22.xml</include>" _M22_INC_POS)
+if (_M22_INC_POS EQUAL -1)
+    string(FIND "${_M22_APM_CONTENT}" "  <include>csAirLink.xml</include>" _M22_ANCHOR_POS)
+    if (_M22_ANCHOR_POS EQUAL -1)
+        message(FATAL_ERROR "M22 MAVLink injection failed: csAirLink.xml anchor not found in ${_M22_APM_XML}")
     endif()
-    if (_M22_XML_CHANGED)
-        file(COPY_FILE "${_M22_XML_SRC}" "${_M22_XML_DST}")
-    endif()
-    if (EXISTS "${_M22_APM_XML}")
-        file(READ "${_M22_APM_XML}" _M22_APM_CONTENT)
-        string(FIND "${_M22_APM_CONTENT}" "<include>m22.xml</include>" _M22_INC_POS)
-        if (_M22_INC_POS EQUAL -1)
-            string(REPLACE
-                "  <include>csAirLink.xml</include>"
-                "  <include>csAirLink.xml</include>\n  <include>m22.xml</include>"
-                _M22_APM_UPDATED "${_M22_APM_CONTENT}"
-            )
-            file(WRITE "${_M22_APM_XML}" "${_M22_APM_UPDATED}")
-            set(_M22_XML_CHANGED TRUE)
-        endif()
-    endif()
-    if (_M22_XML_CHANGED AND EXISTS "${_M22_DIALECT_XML}")
+    string(REPLACE
+        "  <include>csAirLink.xml</include>"
+        "  <include>csAirLink.xml</include>\n  <include>m22.xml</include>"
+        _M22_APM_UPDATED "${_M22_APM_CONTENT}"
+    )
+    file(WRITE "${_M22_APM_XML}" "${_M22_APM_UPDATED}")
+    set(_M22_XML_CHANGED TRUE)
+endif()
+if (_M22_XML_CHANGED)
+    file(WRITE "${_M22_STAMP_FILE}" "${_M22_SRC_HASH}\n")
+    if (EXISTS "${_M22_DIALECT_XML}")
         file(TOUCH "${_M22_DIALECT_XML}")
     endif()
 endif()
@@ -99,7 +109,7 @@ add_custom_command(
     OUTPUT "${MAVLINK_ENUMS_H}" "${MAVLINK_ENUMS_QML_H}" "${MAVLINK_ENUMS_QML_CC}"
     COMMAND Python3::Interpreter "${MAVLINK_ENUMS_GENERATOR}" "${mavlink_BINARY_DIR}/include/mavlink"
             "${MAVLINK_ENUMS_H}" "${MAVLINK_ENUMS_QML_H}" "${MAVLINK_ENUMS_QML_CC}"
-    DEPENDS mavlink "${MAVLINK_ENUMS_GENERATOR}"
+    DEPENDS mavlink "${MAVLINK_ENUMS_GENERATOR}" "${_M22_XML_SRC}"
     COMMENT "Generating MAVLinkEnums.h + MAVLinkEnumsQml.{h,cc}"
     VERBATIM
 )
@@ -125,7 +135,7 @@ add_custom_command(
     OUTPUT "${MAVLINK_INSTANCE_FIELDS_H}"
     COMMAND Python3::Interpreter "${MAVLINK_INSTANCE_FIELDS_GENERATOR}"
             "${MAVLINK_XML_DIR}" "${QGC_MAVLINK_DIALECT}" "${MAVLINK_INSTANCE_FIELDS_H}"
-    DEPENDS mavlink "${MAVLINK_INSTANCE_FIELDS_GENERATOR}"
+    DEPENDS mavlink "${MAVLINK_INSTANCE_FIELDS_GENERATOR}" "${_M22_XML_SRC}"
     COMMENT "Generating MAVLinkInstanceFields.h"
     VERBATIM
 )

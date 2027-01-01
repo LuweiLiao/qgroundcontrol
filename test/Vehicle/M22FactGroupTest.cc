@@ -847,36 +847,47 @@ void M22FactGroupTest::_statusTextLocalizationAndNavEvents()
 void M22FactGroupTest::_contactStateAndSurfaceCurvature()
 {
     QVERIFY(_vehicle && _mockLink);
-    Vehicle tri(_mockLink, _vehicle->id() + 1, MAV_COMP_ID_AUTOPILOT1, MAV_AUTOPILOT_ARDUPILOTMEGA, MAV_TYPE_TRICOPTER);
-    const auto close = qScopeGuard([&tri]() { tri.closeVehicle(); });
-    auto* group = qobject_cast<M22FactGroup*>(tri.factGroups().value(QStringLiteral("m22")));
-    QVERIFY(group);
-    group->_recognized = true;
-    // Enter Mode 30 TiltContact
-    mavlink_message_t hb{};
-    mavlink_msg_heartbeat_pack(tri.id(), MAV_COMP_ID_AUTOPILOT1, &hb, MAV_TYPE_TRICOPTER, MAV_AUTOPILOT_ARDUPILOTMEGA,
-                               MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, M22FactGroup::tiltContactMode, MAV_STATE_ACTIVE);
-    tri._mavlinkMessageReceived(hb);
-    QVERIFY(group->contactMode());
+    M22FactGroup group(_vehicle);
+    group.initialize();
+    group._recognized = true;
+    const auto sendMode = [this](uint32_t mode) {
+        mavlink_message_t msg{};
+        mavlink_msg_heartbeat_pack_chan(_vehicle->id(), _vehicle->defaultComponentId(), _mockLink->mavlinkChannel(),
+                                        &msg, _vehicle->vehicleType(), MAV_AUTOPILOT_ARDUPILOTMEGA,
+                                        MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, mode, MAV_STATE_ACTIVE);
+        _mockLink->respondWithMavlinkMessage(msg);
+    };
+    sendMode(M22FactGroup::tiltContactMode);
+    QTRY_VERIFY_WITH_TIMEOUT(group.contactMode(), TestTimeout::longMs());
+    QCOMPARE(group.contactStateText(), QStringLiteral("等待遥测"));
+    QCOMPARE(group.contactStateLevel(), 3);
 
     auto sendF = [&](const char* name, float val) {
         mavlink_message_t msg{};
-        mavlink_msg_named_value_float_pack(tri.id(), MAV_COMP_ID_AUTOPILOT1, &msg, 1000, name, val);
-        group->handleMessage(&tri, msg);
+        mavlink_msg_named_value_float_pack(_vehicle->id(), MAV_COMP_ID_AUTOPILOT1, &msg, 1000, name, val);
+        group.handleMessage(_vehicle, msg);
     };
 
     // Contact states & sub-states
     sendF("CntSt", 0.0f);
     sendF("CntSub", 0.0f);
-    QCOMPARE(group->contactStateText(), QStringLiteral("待命"));
-    QCOMPARE(group->contactStateLevel(), 0);
+    QCOMPARE(group.contactStateText(), QStringLiteral("待命"));
+    QCOMPARE(group.contactStateLevel(), 0);
     sendF("CntSub", 2.0f);
-    QCOMPARE(group->contactStateText(), QStringLiteral("自动对正"));
-    QCOMPARE(group->contactStateLevel(), 1);
+    QCOMPARE(group.contactStateText(), QStringLiteral("自动对正"));
+    QCOMPARE(group.contactStateLevel(), 1);
+    // R2-W4 #7: legacy CntSub dropout while CntSt=0 stays fresh must NOT downgrade BLOCKED to blue "接近"
+    sendF("CntSub", 8.0f);
+    QCOMPARE(group.contactStateText(), QStringLiteral("目标拒止"));
+    QCOMPARE(group.contactStateLevel(), 3);
+    group._cntSubAt = group._clock.elapsed() - 2000;
+    QCOMPARE(group.contactStateText(), QStringLiteral("子状态中断"));
+    QCOMPARE(group.contactStateLevel(), 3);
+
     sendF("CntSt", 1.0f);
     sendF("CntSub", 5.0f);
-    QCOMPARE(group->contactStateText(), QStringLiteral("接触锁姿"));
-    QCOMPARE(group->contactStateLevel(), 2);
+    QCOMPARE(group.contactStateText(), QStringLiteral("接触锁姿"));
+    QCOMPARE(group.contactStateLevel(), 2);
 
     // Pipe curvature & angle
     sendF("AlnCls", 4.0f);
@@ -886,36 +897,152 @@ void M22FactGroupTest::_contactStateAndSurfaceCurvature()
     sendF("AlnDP", -0.8f);
     sendF("AlnDY", 0.6f);
     sendF("AlnDpl", 0.45f);
-    QVERIFY(group->surfaceValid());
-    QVERIFY(group->surfaceAligned());
-    QCOMPARE(group->surfaceClassText(), QStringLiteral("管道"));
-    QCOMPARE(group->curvatureText(), QStringLiteral("6.67/m R15cm"));
-    QCOMPARE(group->surfaceAngleText(), QStringLiteral("40.0°(俯)"));
-    QCOMPARE(group->distanceText(), QStringLiteral("0.45m"));
+    QVERIFY(group.surfaceValid());
+    QVERIFY(group.surfaceAligned());
+    QCOMPARE(group.surfaceClassText(), QStringLiteral("管道"));
+    QCOMPARE(group.curvatureText(), QStringLiteral("6.67/m R15cm"));
+    QCOMPARE(group.surfaceAngleText(), QStringLiteral("40.0°(俯)"));
+    QCOMPARE(group.distanceText(), QStringLiteral("0.45m"));
+
+    // R2-W4 #2 & R3-W4 P3: switching pipe -> plane without fresh curvature must clear old pipe K1/K2 (>150 ms old, guaranteed non-negative ts)
+    if (group._clock.elapsed() < 200) {
+        QTest::qWait(200 - static_cast<int>(group._clock.elapsed()));
+    }
+    const qint64 oldTs = group._clock.elapsed() - 200;
+    group._alnK1At = oldTs;
+    group._alnK2At = oldTs;
+    QCOMPARE(group.curvatureText(), QStringLiteral("6.67/m R15cm"));
+    sendF("AlnCls", 1.0f);
+    QCOMPARE(group.surfaceClassText(), QStringLiteral("大平面"));
+    QVERIFY(qIsNaN(group._alnK1.rawValue().toDouble()));
+    QVERIFY(qIsNaN(group._alnK2.rawValue().toDouble()));
+    QCOMPARE(group.curvatureText(), QStringLiteral("—"));
+
+    // R2-W4 #1: legacy valid geometry expiring while AlnCls=1 keeps arriving must clear surfaceValid()
+    group._alnDpAt = group._alnDyAt = group._alnAngAt = group._alnK1At = group._clock.elapsed() - 3000;
+    sendF("AlnCls", 1.0f);
+    QVERIFY(!group.surfaceValid());
 
     // Fail-closed clear on EDGE
     sendF("AlnCls", 3.0f);
-    QVERIFY(!group->surfaceValid());
-    QCOMPARE(group->surfaceClassText(), QStringLiteral("边缘/台阶"));
-    QCOMPARE(group->alignDeltaText(), QStringLiteral("—"));
-    QCOMPARE(group->curvatureText(), QStringLiteral("—"));
+    QVERIFY(!group.surfaceValid());
+    QCOMPARE(group.surfaceClassText(), QStringLiteral("边缘/台阶"));
+    QCOMPARE(group.alignDeltaText(), QStringLiteral("—"));
+    QCOMPARE(group.curvatureText(), QStringLiteral("—"));
 
     // Native proprietary m22.xml #52202 M22_CONTACT_STATUS atomic decode
     mavlink_message_t nativeMsg{};
     mavlink_msg_m22_contact_status_pack(
-        tri.id(), MAV_COMP_ID_AUTOPILOT1, &nativeMsg,
+        _vehicle->id(), MAV_COMP_ID_AUTOPILOT1, &nativeMsg,
         2000, M22_CONTACT_STATE_CONTACT, M22_CONTACT_SUBSTATE_CONTACT,
         M22_SURFACE_CLASS_CYLINDER,
-        M22_SURFACE_FLAG_VALID | M22_SURFACE_FLAG_STABLE | M22_SURFACE_FLAG_CURV_VALID,
+        M22_SURFACE_FLAG_VALID | M22_SURFACE_FLAG_STABLE | M22_SURFACE_FLAG_CURV_VALID | M22_SURFACE_FLAG_FRESH,
         1.85f, 1.80f, -30.0f, -30.0f, -0.4f, 0.3f, 0.35f, -30.0f, 60.0f,
         6.6667f, 0.0f, 0.12f, 0.22f, 0.008f);
-    group->handleMessage(&tri, nativeMsg);
-    QVERIFY(group->nativeContactProtocol());
-    QCOMPARE(group->contactStateText(), QStringLiteral("接触锁姿"));
-    QCOMPARE(group->surfaceClassText(), QStringLiteral("管道"));
-    QCOMPARE(group->curvatureText(), QStringLiteral("6.67/m R15cm"));
-    QCOMPARE(group->surfaceAngleText(), QStringLiteral("60.0°(俯)"));
-    QCOMPARE(group->distanceText(), QStringLiteral("0.12m"));
+    group.handleMessage(_vehicle, nativeMsg);
+    QVERIFY(group.nativeContactProtocol());
+    QCOMPARE(group.contactStateText(), QStringLiteral("接触锁姿"));
+    QCOMPARE(group.surfaceClassText(), QStringLiteral("管道"));
+    QCOMPARE(group.curvatureText(), QStringLiteral("6.67/m R15cm"));
+    QCOMPARE(group.surfaceAngleText(), QStringLiteral("60.0°(俯)"));
+    QCOMPARE(group.distanceText(), QStringLiteral("0.12m"));
+
+    // Legacy NAMED_VALUE_FLOAT must NOT overwrite native #52202 while active
+    sendF("CntSub", 0.0f);
+    QCOMPARE(group.contactStateText(), QStringLiteral("接触锁姿"));
+
+    // W4-03: BLOCKED substate must display orange warning "目标拒止", NOT "自动对正"
+    mavlink_msg_m22_contact_status_pack(
+        _vehicle->id(), MAV_COMP_ID_AUTOPILOT1, &nativeMsg,
+        2200, M22_CONTACT_STATE_APPROACH, M22_CONTACT_SUBSTATE_BLOCKED,
+        M22_SURFACE_CLASS_EDGE, M22_SURFACE_FLAG_FRESH,
+        0.0f, 0.0f, 0.0f, 0.0f, qQNaN(), qQNaN(), 1.2f, qQNaN(), qQNaN(),
+        qQNaN(), qQNaN(), 0.42f, 0.05f, qQNaN());
+    group.handleMessage(_vehicle, nativeMsg);
+    QCOMPARE(group.contactStateText(), QStringLiteral("目标拒止"));
+    QCOMPARE(group.contactStateLevel(), 3);
+
+    // W4-02: PLANE_LARGE with VALID=0 & k1=NaN must NOT be valid and must NOT fabricate 0.00/m
+    mavlink_msg_m22_contact_status_pack(
+        _vehicle->id(), MAV_COMP_ID_AUTOPILOT1, &nativeMsg,
+        2400, M22_CONTACT_STATE_APPROACH, M22_CONTACT_SUBSTATE_STANDBY,
+        M22_SURFACE_CLASS_PLANE_LARGE, M22_SURFACE_FLAG_FRESH,
+        0.0f, 0.0f, 0.0f, 0.0f, qQNaN(), qQNaN(), 0.8f, qQNaN(), qQNaN(),
+        qQNaN(), qQNaN(), 0.80f, 0.30f, qQNaN());
+    group.handleMessage(_vehicle, nativeMsg);
+    QVERIFY(!group.surfaceValid());
+    QCOMPARE(group.curvatureText(), QStringLiteral("—"));
+    QCOMPARE(group.curvatureRadiusText(), QStringLiteral("—"));
+
+    // W4-09 & R2-W4 #5: native horiz_angle_deg must display directly even when align_dth_deg AND surface_angle_deg are NaN
+    mavlink_msg_m22_contact_status_pack(
+        _vehicle->id(), MAV_COMP_ID_AUTOPILOT1, &nativeMsg,
+        2600, M22_CONTACT_STATE_APPROACH, M22_CONTACT_SUBSTATE_FEED_FINE,
+        M22_SURFACE_CLASS_PLANE_LARGE, M22_SURFACE_FLAG_VALID | M22_SURFACE_FLAG_FRESH,
+        0.0f, 0.0f, -50.0f, -50.0f, qQNaN(), qQNaN(), 0.2f, qQNaN(), 40.0f,
+        qQNaN(), qQNaN(), 0.45f, 0.30f, qQNaN());
+    group.handleMessage(_vehicle, nativeMsg);
+    QVERIFY(group.surfaceValid());
+    QCOMPARE(group.surfaceAngleText(), QStringLiteral("40.0°"));
+    QVERIFY(!group.surfaceAligned());
+
+    // R2-W4 #3 & R3-W4 P2: fresh native contact_state=255 in Mode 30 must display "计划未激活" (level 3),
+    // and if ONLY 255 was ever seen in this mode entry, stream silence (>=1500 ms) must report "遥测中断" (not "等待遥测")!
+    group._contactSeenInMode = false;
+    mavlink_msg_m22_contact_status_pack(
+        _vehicle->id(), MAV_COMP_ID_AUTOPILOT1, &nativeMsg,
+        2700, M22_CONTACT_STATE_INACTIVE, M22_CONTACT_SUBSTATE_INACTIVE,
+        M22_SURFACE_CLASS_NONE, M22_SURFACE_FLAG_FRESH,
+        0.0f, qQNaN(), 0.0f, 0.0f, qQNaN(), qQNaN(), qQNaN(), qQNaN(), qQNaN(),
+        qQNaN(), qQNaN(), qQNaN(), qQNaN(), qQNaN());
+    group.handleMessage(_vehicle, nativeMsg);
+    QCOMPARE(group.contactStateText(), QStringLiteral("计划未激活"));
+    QCOMPARE(group.contactStateLevel(), 3);
+    group._expireSurface(group._nativeStatusAt + 1500);
+    QCOMPARE(group.contactStateText(), QStringLiteral("遥测中断"));
+    QCOMPARE(group.contactStateLevel(), 3);
+
+    // R3-W4 P2 & R4-W2 P2: native -> legacy fallback BEFORE tick must clean old native horiz AND preserve new legacy DP!
+    if (group._clock.elapsed() < 1650) {
+        QTest::qWait(1650 - static_cast<int>(group._clock.elapsed()));
+    }
+    mavlink_msg_m22_contact_status_pack(
+        _vehicle->id(), MAV_COMP_ID_AUTOPILOT1, &nativeMsg,
+        2750, M22_CONTACT_STATE_APPROACH, M22_CONTACT_SUBSTATE_FEED_FINE,
+        M22_SURFACE_CLASS_PLANE_LARGE, M22_SURFACE_FLAG_VALID | M22_SURFACE_FLAG_FRESH,
+        0.0f, 0.0f, -50.0f, -50.0f, 0.0f, 0.0f, 0.2f, qQNaN(), 40.0f,
+        qQNaN(), qQNaN(), 0.45f, 0.30f, qQNaN());
+    group.handleMessage(_vehicle, nativeMsg);
+    const qint64 staleNativeTs = group._clock.elapsed() - 1600;
+    group._nativeStatusAt = staleNativeTs;
+    group._alnHorizAt = staleNativeTs;
+    group._alnDpAt = staleNativeTs;
+    sendF("AlnDP", 0.5f);
+    sendF("AlnCls", 1.0f);
+    QVERIFY(group.surfaceValid());
+    QCOMPARE(group._alnDp.rawValue().toDouble(), 0.5);
+    QCOMPARE(group.surfaceAngleText(), QStringLiteral("—"));
+    group._expireSurface(group._clock.elapsed());
+    QVERIFY(group.surfaceValid());
+    QCOMPARE(group.surfaceAngleText(), QStringLiteral("—"));
+
+    // W4-01: telemetry timeout in Mode 30 (1500 ms boundary) must show "遥测中断" (level 3), NEVER "待命" (level 0)
+    mavlink_msg_m22_contact_status_pack(
+        _vehicle->id(), MAV_COMP_ID_AUTOPILOT1, &nativeMsg,
+        2800, M22_CONTACT_STATE_APPROACH, M22_CONTACT_SUBSTATE_STANDBY,
+        M22_SURFACE_CLASS_NONE, M22_SURFACE_FLAG_FRESH,
+        0.0f, 0.0f, 0.0f, 0.0f, qQNaN(), qQNaN(), qQNaN(), qQNaN(), qQNaN(),
+        qQNaN(), qQNaN(), qQNaN(), qQNaN(), qQNaN());
+    group.handleMessage(_vehicle, nativeMsg);
+    QCOMPARE(group.contactStateText(), QStringLiteral("待命"));
+    group._expireForces(group._cntStAt + 1499);
+    QCOMPARE(group.contactStateText(), QStringLiteral("待命"));
+    group._expireForces(group._cntStAt + 1500);
+    QCOMPARE(group.contactStateText(), QStringLiteral("遥测中断"));
+    QCOMPARE(group.contactStateLevel(), 3);
+
+    sendMode(5);
+    QTRY_VERIFY_WITH_TIMEOUT(!group.contactMode(), TestTimeout::longMs());
 }
 
 UT_REGISTER_TEST(M22FactGroupTest, TestLabel::Integration, TestLabel::Vehicle)

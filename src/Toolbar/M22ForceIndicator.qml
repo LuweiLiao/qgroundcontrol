@@ -50,12 +50,12 @@ Item {
     }
 
     function fmtNum(val, digits, suffix) {
-        if (!isFinite(val)) return "—"
+        if (typeof val !== "number" || !Number.isFinite(val)) return "—"
         return (Math.abs(val) < Math.pow(10, -digits) * 0.5 ? (0).toFixed(digits) : val.toFixed(digits)) + suffix
     }
 
     function fmtSigned(val, digits, suffix) {
-        if (!isFinite(val)) return "—"
+        if (typeof val !== "number" || !Number.isFinite(val)) return "—"
         if (Math.abs(val) < Math.pow(10, -digits) * 0.5) return (0).toFixed(digits) + suffix
         return (val > 0 ? "+" : "") + val.toFixed(digits) + suffix
     }
@@ -224,7 +224,8 @@ Item {
                     }
                     LabelledLabel {
                         label: qsTr("管道横向偏心距")
-                        labelText: g && g.surfaceClassCode === 4 ? control.fmtNum(g.alnLat.rawValue * 100.0, 1, " cm") : "—"
+                        labelText: g && g.surfaceClassCode === 4 && typeof g.alnLat.rawValue === "number" && Number.isFinite(g.alnLat.rawValue)
+                                   ? control.fmtNum(g.alnLat.rawValue * 100.0, 1, " cm") : "—"
                     }
                 }
 
