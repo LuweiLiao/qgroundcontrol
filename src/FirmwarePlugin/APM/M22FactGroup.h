@@ -51,6 +51,7 @@ class M22FactGroup final : public FactGroup
     Q_PROPERTY(QString surfaceAngleText READ surfaceAngleText NOTIFY stateChanged)
     Q_PROPERTY(QString alignDeltaText READ alignDeltaText NOTIFY stateChanged)
     Q_PROPERTY(QString distanceText READ distanceText NOTIFY stateChanged)
+    Q_PROPERTY(bool nativeContactProtocol READ nativeContactProtocol NOTIFY stateChanged)
     Q_PROPERTY(int pitchChannel READ pitchChannel NOTIFY stateChanged)
     Q_PROPERTY(int returnChannel READ returnChannel NOTIFY stateChanged)
     Q_PROPERTY(QVariant stickCentered READ stickCentered NOTIFY stateChanged)
@@ -116,6 +117,7 @@ public:
     QString surfaceAngleText() const;
     QString alignDeltaText() const;
     QString distanceText() const;
+    bool nativeContactProtocol() const { return _freshWithin(_nativeStatusAt, 1500); }
 
     int pitchChannel() const { return _pitchChannel; }
 
@@ -172,7 +174,7 @@ private:
     QTimer _timer;
     qint64 _offAt = -1, _trueAt = -1, _rtzAt = -1, _rcAt = -1;
     qint64 _forceAt = -1, _rawAt = -1, _fdesAt = -1;
-    qint64 _cntStAt = -1, _cntSubAt = -1;
+    qint64 _cntStAt = -1, _cntSubAt = -1, _nativeStatusAt = -1;
     qint64 _alnClsAt = -1, _alnDeltaAt = -1, _alnMetaAt = -1, _alnCurvAt = -1, _alnDplAt = -1, _alnLatAt = -1;
     qint64 _lastReport = -3000, _deadline = 0, _settledAt = -1;
     bool _recognized = false;

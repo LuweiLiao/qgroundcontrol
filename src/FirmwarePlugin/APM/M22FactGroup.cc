@@ -201,6 +201,110 @@ void M22FactGroup::handleMessage(Vehicle* vehicle, const mavlink_message_t& mess
     if (message.msgid == MAVLINK_MSG_ID_PARAM_VALUE && _calibration.supported()) {
         _calibration.handleParameter(message);
     }
+    if (message.msgid == MAVLINK_MSG_ID_M22_CONTACT_STATUS) {
+        if (!_recognized) {
+            return;
+        }
+        const bool linkOk = !_vehicle->vehicleLinkManager()->communicationLost();
+        if (!linkOk) {
+            return;
+        }
+        mavlink_m22_contact_status_t cs{};
+        mavlink_msg_m22_contact_status_decode(&message, &cs);
+        const auto now = _clock.elapsed();
+        _nativeStatusAt = now;
+
+        // Measured axial force
+        const bool fOk = std::isfinite(cs.force_meas_n);
+        _forceAt = fOk ? now : -1;
+        _forceN.setRawValue(fOk ? cs.force_meas_n : qQNaN());
+
+        // Mode 30 contact state, sub-state, and desired force
+        const bool activeMode30 = contactMode() && (cs.contact_state != M22_CONTACT_STATE_INACTIVE);
+        const bool fdesOk = activeMode30 && std::isfinite(cs.force_des_n);
+        _fdesAt = fdesOk ? now : -1;
+        _cntFdes.setRawValue(fdesOk ? cs.force_des_n : qQNaN());
+
+        if (activeMode30) {
+            _cntStAt = now;
+            _cntSt.setRawValue(static_cast<double>(cs.contact_state));
+            if (cs.contact_substate != M22_CONTACT_SUBSTATE_INACTIVE) {
+                _cntSubAt = now;
+                _cntSub.setRawValue(static_cast<double>(cs.contact_substate));
+            } else {
+                _cntSubAt = -1;
+                _cntSub.setRawValue(qQNaN());
+            }
+        } else {
+            _cntStAt = _cntSubAt = -1;
+            _cntSt.setRawValue(qQNaN());
+            _cntSub.setRawValue(qQNaN());
+        }
+
+        // Surface target geometry, curvature, plane-to-horizontal angle & alignment deltas
+        const int cls = static_cast<int>(cs.surface_class);
+        const bool targetValid = ((cs.surface_flags & M22_SURFACE_FLAG_VALID) != 0U) &&
+                                 (cls == M22_SURFACE_CLASS_PLANE_LARGE ||
+                                  cls == M22_SURFACE_CLASS_PLANE_SMALL ||
+                                  cls == M22_SURFACE_CLASS_CYLINDER);
+        if (cls == M22_SURFACE_CLASS_NONE && cs.surface_flags == 0U && !std::isfinite(cs.d_plane_m)) {
+            _alnClsAt = _alnDeltaAt = _alnMetaAt = _alnCurvAt = _alnDplAt = _alnLatAt = -1;
+            for (auto* f : {&_alnCls, &_alnDp, &_alnDy, &_alnSig, &_alnRp, &_alnAng, &_alnK1, &_alnK2, &_alnDpl, &_alnLat}) {
+                f->setRawValue(qQNaN());
+            }
+        } else {
+            _alnClsAt = now;
+            _alnCls.setRawValue(static_cast<double>(cls));
+            if (std::isfinite(cs.align_sigma_deg)) {
+                _alnMetaAt = now;
+                _alnSig.setRawValue(cs.align_sigma_deg);
+            }
+            if (std::isfinite(cs.r_patch_m)) {
+                _alnMetaAt = now;
+                _alnRp.setRawValue(cs.r_patch_m);
+            }
+            if (std::isfinite(cs.d_plane_m)) {
+                _alnDplAt = now;
+                _alnDpl.setRawValue(cs.d_plane_m);
+            } else {
+                _alnDplAt = -1;
+                _alnDpl.setRawValue(qQNaN());
+            }
+            if (targetValid && std::isfinite(cs.align_dth_deg) && std::isfinite(cs.align_dpsi_deg)) {
+                _alnDeltaAt = now;
+                _alnDp.setRawValue(cs.align_dth_deg);
+                _alnDy.setRawValue(cs.align_dpsi_deg);
+            } else {
+                _alnDeltaAt = -1;
+                _alnDp.setRawValue(qQNaN());
+                _alnDy.setRawValue(qQNaN());
+            }
+            if (targetValid && std::isfinite(cs.surface_angle_deg)) {
+                _alnMetaAt = now;
+                _alnAng.setRawValue(cs.surface_angle_deg);
+            } else {
+                _alnAng.setRawValue(qQNaN());
+            }
+            if (targetValid && std::isfinite(cs.k1_inv_m)) {
+                _alnCurvAt = now;
+                _alnK1.setRawValue(cs.k1_inv_m);
+                _alnK2.setRawValue(std::isfinite(cs.k2_inv_m) ? cs.k2_inv_m : 0.0);
+            } else {
+                _alnCurvAt = -1;
+                _alnK1.setRawValue(qQNaN());
+                _alnK2.setRawValue(qQNaN());
+            }
+            if (targetValid && std::isfinite(cs.pipe_lat_err_m)) {
+                _alnLatAt = now;
+                _alnLat.setRawValue(cs.pipe_lat_err_m);
+            } else {
+                _alnLatAt = -1;
+                _alnLat.setRawValue(qQNaN());
+            }
+        }
+        emit stateChanged();
+        return;
+    }
     if (message.msgid != MAVLINK_MSG_ID_NAMED_VALUE_FLOAT) {
         return;
     }
@@ -214,6 +318,14 @@ void M22FactGroup::handleMessage(Vehicle* vehicle, const mavlink_message_t& mess
     }
     if (key == "M22EkfSrc") {
         _navStatus.handleFcuEkfSrc(data.value, data.time_boot_ms, _clock.elapsed());
+        return;
+    }
+    // When native M22_CONTACT_STATUS (#52202) is streaming, let it own atomic contact & surface facts
+    const bool nativeActive = _freshWithin(_nativeStatusAt, 1500);
+    if (nativeActive && (key == "ForceN" || key == "CntFdes" || key == "CntSt" || key == "CntSub" ||
+                         key == "AlnCls" || key == "AlnDP" || key == "AlnDY" || key == "AlnSig" ||
+                         key == "AlnRp" || key == "AlnAng" || key == "AlnK1" || key == "AlnK2" ||
+                         key == "AlnDpl" || key == "AlnLat")) {
         return;
     }
     if (_recognized && (key == "ForceN" || key == "CntFdes" || key == "FrcRaw")) {

@@ -46,6 +46,28 @@ CPMAddPackage(
 
 qgc_require_cpm_added(mavlink)
 
+# Sync proprietary M22 MAVLink dialect (IDs 52200-52299) into mavlink XML definitions
+set(_M22_XML_SRC "${CMAKE_CURRENT_SOURCE_DIR}/m22.xml")
+set(_M22_XML_DST "${mavlink_SOURCE_DIR}/message_definitions/v1.0/m22.xml")
+set(_M22_APM_XML "${mavlink_SOURCE_DIR}/message_definitions/v1.0/ardupilotmega.xml")
+if (EXISTS "${_M22_XML_SRC}")
+    execute_process(
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_M22_XML_SRC}" "${_M22_XML_DST}"
+    )
+    if (EXISTS "${_M22_APM_XML}")
+        file(READ "${_M22_APM_XML}" _M22_APM_CONTENT)
+        string(FIND "${_M22_APM_CONTENT}" "<include>m22.xml</include>" _M22_INC_POS)
+        if (_M22_INC_POS EQUAL -1)
+            string(REPLACE
+                "  <include>csAirLink.xml</include>"
+                "  <include>csAirLink.xml</include>\n  <include>m22.xml</include>"
+                _M22_APM_UPDATED "${_M22_APM_CONTENT}"
+            )
+            file(WRITE "${_M22_APM_XML}" "${_M22_APM_UPDATED}")
+        endif()
+    endif()
+endif()
+
 add_dependencies(${CMAKE_PROJECT_NAME} mavlink)
 target_include_directories(${CMAKE_PROJECT_NAME}
                            PRIVATE ${mavlink_BINARY_DIR}/include/mavlink

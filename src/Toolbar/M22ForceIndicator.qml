@@ -190,7 +190,7 @@ Item {
                 }
 
                 SettingsGroupLayout {
-                    heading: qsTr("目标表面法向与曲率（DATA64-223）")
+                    heading: g && g.nativeContactProtocol ? qsTr("目标表面法向与曲率（m22.xml #52202）") : qsTr("目标表面法向与曲率（兼容模式）")
                     Layout.fillWidth: true
                     LabelledLabel {
                         label: qsTr("目标类型")
